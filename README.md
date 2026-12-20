@@ -1,10 +1,17 @@
 # Android Control
 
+**Version:** 1.0.0 (see [VERSION.txt](VERSION.txt)).
+
 Single-file native Windows desktop application built with Rust and egui/eframe.
 
 ## Download
 
-Open the latest successful run of **Build Android Control Standalone EXE** under GitHub Actions and download the artifact **AndroidControl-Standalone-EXE**. It contains one file: AndroidControl.exe.
+Open the latest successful run of **Build Android Control Native EXE** under GitHub Actions and download the artifact **AndroidControl-Standalone-EXE**. It contains one file: AndroidControl.exe.
+
+## Branding
+
+- Vector logo source: [assets/AndroidControl-logo.svg](assets/AndroidControl-logo.svg).
+- Version is maintained in VERSION.txt and displayed in the application header.
 
 ## Native application
 
