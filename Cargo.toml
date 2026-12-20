@@ -1,8 +1,8 @@
 [package]
-name = "android-control-web"
-version = "0.3.0"
+name = "android-control-native"
+version = "1.0.0"
 edition = "2021"
-description = "Native Windows Android diagnostics desktop application with embedded HTML and Rust"
+description = "Native Windows Android diagnostics desktop application built with Rust and egui"
 license = "MIT"
 
 [[bin]]
@@ -10,6 +10,8 @@ name = "android-control"
 path = "src/main.rs"
 
 [dependencies]
-serde_json = "1"
-winit = "0.30.12"
-wry = "0.58.2"
+eframe = { version = "0.38.1", default-features = false, features = ["default_fonts", "glow"] }
+serde_json = "1.0.157"
+
+[build-dependencies]
+winres = "0.1"

@@ -1,16 +1,24 @@
-name: Build Android Control Standalone EXE
+name: Build Android Control Native EXE
 on:
   push:
+    branches: [main, security-hardening]
+  pull_request:
     branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: androidcontrol-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-10
+        with:
+          toolchain: stable
       - name: Download Android Platform Tools for embedding
         shell: pwsh
         run: |
@@ -19,6 +27,23 @@ jobs:
           foreach ($f in @("adb.exe","fastboot.exe","AdbWinApi.dll","AdbWinUsbApi.dll")) {
             if (!(Test-Path "platform-tools/$f")) { throw "$f missing" }
           }
+      - name: Verify native desktop UI
+        shell: pwsh
+        run: |
+          $source = Get-Content "src/main.rs" -Raw
+          $cargo = Get-Content "Cargo.toml" -Raw
+          if ($cargo -notmatch 'eframe\s*=') { throw "Native eframe dependency missing" }
+          if ($cargo -notmatch 'version\s*=\s*"0\.38\.1"') { throw "Unexpected eframe version" }
+          $versionFile = (Get-Content "VERSION.txt" -Raw).Trim()
+          $packageVersion = [regex]::Match($cargo, '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
+          if (!$versionFile -or $versionFile -ne $packageVersion) { throw "VERSION.txt and Cargo.toml version do not match" }
+          if ($source -match 'WebViewBuilder|wry::|include_str!\("\.\./web') { throw "Legacy web UI reference found in native app" }
+          if ($source -notmatch 'impl eframe::App') { throw "Native eframe application implementation missing" }
+          if ($source -notmatch 'include_str!\("\.\./VERSION\.txt"') { throw "Application version is not embedded from VERSION.txt" }
+          if (!(Test-Path "assets/AndroidControl.ico")) { throw "Windows app icon missing" }
+          if (!(Test-Path "build.rs")) { throw "Windows resource build script missing" }
+      - name: Run regression tests
+        run: cargo test --release
       - name: Build standalone executable
         run: cargo build --release
       - name: Prepare single EXE
@@ -27,7 +52,7 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item target/release/android-control.exe dist/AndroidControl.exe
           if (!(Test-Path "dist/AndroidControl.exe")) { throw "AndroidControl.exe missing" }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
           name: AndroidControl-Standalone-EXE
           path: dist/AndroidControl.exe
