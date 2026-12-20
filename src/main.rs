@@ -435,33 +435,11 @@ impl NativeApp {
 
         ui.add_space(8.0);
         ui.group(|ui| {
-            ui.horizontal(|ui| {
-                ui.label("ADB-устройство:");
-                let selected = if self.selected_serial.is_empty() {
-                    "Выбери устройство".to_string()
-                } else {
-                    self.selected_serial.clone()
-                };
-
-                egui::ComboBox::from_id_salt("adb_device_picker")
-                    .selected_text(selected)
-                    .show_ui(ui, |ui| {
-                        for device in &self.devices {
-                            let text = format!("{} · {} · {}", device.serial, device.model, device.state);
-                            ui.selectable_value(
-                                &mut self.selected_serial,
-                                device.serial.clone(),
-                                text,
-                            );
-                        }
-                    });
-
-                if ui.add_enabled(!self.busy, egui::Button::new("Сканировать USB")).clicked() {
-                    action = Some("status".to_string());
-                }
-            });
             ui.label(&self.status_text);
-            ui.label("Для управления нужен статус ADB: device. Статус unauthorized требует подтверждения на телефоне.");
+            if let Some(device) = self.devices.iter().find(|device| device.serial == self.selected_serial) {
+                ui.label(format!("Выбрано: {} · {} · {}", device.model, device.serial, device.state));
+            }
+            ui.label("Выбор телефона доступен в верхней панели на всех страницах. Для управления требуется статус ADB: device.");
         });
 
         ui.add_space(10.0);
@@ -830,6 +808,35 @@ impl eframe::App for NativeApp {
                             {
                                 self.start_scan(&ctx);
                             }
+
+                            let selected_device = if self.selected_serial.is_empty() {
+                                "Не выбрано".to_string()
+                            } else {
+                                self.devices
+                                    .iter()
+                                    .find(|device| device.serial == self.selected_serial)
+                                    .map(|device| format!("{} · {}", device.model, device.serial))
+                                    .unwrap_or_else(|| "Устройство отключено".to_string())
+                            };
+
+                            egui::ComboBox::from_id_salt("global_device_picker")
+                                .width(230.0)
+                                .selected_text(selected_device)
+                                .show_ui(ui, |ui| {
+                                    for device in &self.devices {
+                                        let label = format!(
+                                            "{} · {} · {}",
+                                            device.model, device.serial, device.state
+                                        );
+                                        ui.selectable_value(
+                                            &mut self.selected_serial,
+                                            device.serial.clone(),
+                                            label,
+                                        );
+                                    }
+                                });
+
+                            ui.label("Устройство");
 
                             let status_color = if self.busy {
                                 egui::Color32::from_rgb(238, 190, 92)
