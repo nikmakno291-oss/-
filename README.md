@@ -11,6 +11,7 @@ The HTML UI runs inside a native WebView2 window and communicates directly with 
 
 ## Features
 - ADB and Fastboot device detection.
+- Searchable phone settings catalog with shortcuts to standard and advanced Android Settings pages; unsupported pages report the firmware's availability.
 - Device model, manufacturer, Android version and API level.
 - Read-only diagnostics for Verified Boot, bootloader state and encryption properties.
 - List third-party installed Android packages.
