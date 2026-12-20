@@ -459,85 +459,150 @@ impl NativeApp {
     }
 
     fn draw_phone_settings(&mut self, ui: &mut egui::Ui) -> Option<String> {
-        ui.heading("Настройки телефона");
-        ui.label("Системные страницы Android, включая дополнительные и редко используемые разделы.");
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            ui.label("Поиск:");
-            ui.add(
-                egui::TextEdit::singleline(&mut self.settings_search)
-                    .hint_text("батарея, уведомления, разрешения…")
-                    .desired_width(320.0),
-            );
-        });
-        ui.label("На конкретной прошивке некоторые системные страницы могут отсутствовать.");
-        let query = self.settings_search.to_lowercase();
         let mut action = None;
 
-        for (group, items) in SETTING_GROUPS {
-            let matching = items.iter().filter(|(title, description, _)| {
-                query.is_empty()
-                    || title.to_lowercase().contains(&query)
-                    || description.to_lowercase().contains(&query)
-            }).count();
+        ui.group(|ui| {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.strong("Поиск по настройкам");
+                    ui.label(
+                        egui::RichText::new("Найди нужный системный раздел по названию или описанию.")
+                            .size(10.0)
+                            .color(egui::Color32::from_rgb(132, 157, 154)),
+                    );
+                });
+            });
+            ui.add_space(6.0);
+            let search_width = ui.available_width();
+            ui.add_sized(
+                [search_width, 34.0],
+                egui::TextEdit::singleline(&mut self.settings_search)
+                    .hint_text("Например: батарея, уведомления, разрешения, APN…"),
+            );
+            ui.label(
+                egui::RichText::new("Некоторые разделы скрыты производителем или отсутствуют в этой версии Android.")
+                    .size(9.5)
+                    .color(egui::Color32::from_rgb(132, 157, 154)),
+            );
+        });
+
+        let query = self.settings_search.to_lowercase();
+
+        for (group_index, (group, items)) in SETTING_GROUPS.iter().enumerate() {
+            let matching = items
+                .iter()
+                .filter(|(title, description, _)| {
+                    query.is_empty()
+                        || title.to_lowercase().contains(&query)
+                        || description.to_lowercase().contains(&query)
+                })
+                .count();
 
             if matching == 0 {
                 continue;
             }
 
-            egui::CollapsingHeader::new(*group)
-                .default_open(query.is_empty())
+            egui::CollapsingHeader::new(format!("{group}   ·   {matching}"))
+                .id_salt(("settings_category", group_index))
+                .default_open(!query.is_empty() || group_index == 0)
                 .show(ui, |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        for (title, description, item_action) in *items {
-                            if !query.is_empty()
-                                && !title.to_lowercase().contains(&query)
-                                && !description.to_lowercase().contains(&query)
-                            {
-                                continue;
+                    egui::Grid::new(("settings_cards", group_index))
+                        .num_columns(2)
+                        .spacing(egui::vec2(10.0, 8.0))
+                        .show(ui, |ui| {
+                            let mut visible_count = 0usize;
+
+                            for (title, description, item_action) in *items {
+                                if !query.is_empty()
+                                    && !title.to_lowercase().contains(&query)
+                                    && !description.to_lowercase().contains(&query)
+                                {
+                                    continue;
+                                }
+
+                                ui.group(|ui| {
+                                    ui.set_min_width(230.0);
+                                    ui.horizontal(|ui| {
+                                        ui.vertical(|ui| {
+                                            ui.strong(*title);
+                                            ui.label(
+                                                egui::RichText::new(*description)
+                                                    .size(9.5)
+                                                    .color(egui::Color32::from_rgb(132, 157, 154)),
+                                            );
+                                        });
+                                    });
+                                    ui.add_space(3.0);
+                                    if ui
+                                        .add_enabled(!self.busy, egui::Button::new("Открыть раздел  →"))
+                                        .clicked()
+                                    {
+                                        action = Some((*item_action).to_string());
+                                    }
+                                });
+
+                                visible_count += 1;
+                                if visible_count % 2 == 0 {
+                                    ui.end_row();
+                                }
                             }
 
-                            let response = ui.add_enabled(
-                                !self.busy,
-                                egui::Button::new(*title).min_size(egui::vec2(190.0, 34.0)),
-                            );
-                            if response.on_hover_text(*description).clicked() {
-                                action = Some((*item_action).to_string());
+                            if visible_count % 2 == 1 {
+                                ui.label("");
+                                ui.end_row();
+                            }
+                        });
+                });
+        }
+
+        ui.add_space(8.0);
+        ui.group(|ui| {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.strong("Системный каталог");
+                    ui.label(
+                        egui::RichText::new("Поиск имён параметров Android в System, Secure и Global.")
+                            .size(9.5)
+                            .color(egui::Color32::from_rgb(132, 157, 154)),
+                    );
+                });
+            });
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(!self.busy, egui::Button::new("⌕  Сканировать параметры"))
+                    .clicked()
+                {
+                    action = Some("settings_catalog".to_string());
+                }
+                let search_width = (ui.available_width() - 8.0).max(120.0);
+                ui.add_sized(
+                    [search_width, 30.0],
+                    egui::TextEdit::singleline(&mut self.catalog_search)
+                        .hint_text("Фильтр найденных ключей…"),
+                );
+            });
+            ui.label(
+                egui::RichText::new("Собираются только имена ключей; значения и личные данные не читаются.")
+                    .size(9.0)
+                    .color(egui::Color32::from_rgb(132, 157, 154)),
+            );
+
+            if self.catalog_text.is_empty() {
+                ui.label("Каталог ещё не сканировался.");
+            } else {
+                let search = self.catalog_search.to_lowercase();
+                egui::ScrollArea::vertical()
+                    .max_height(190.0)
+                    .show(ui, |ui| {
+                        for line in self.catalog_text.lines() {
+                            if search.is_empty() || line.to_lowercase().contains(&search) {
+                                ui.monospace(line);
                             }
                         }
                     });
-                });
-        }
-
-        ui.add_space(14.0);
-        ui.separator();
-        ui.heading("Обнаруженные системные параметры");
-        ui.label("Сканируются только имена ключей System, Secure и Global. Значения и личные данные не собираются.");
-        ui.horizontal(|ui| {
-            if ui.add_enabled(!self.busy, egui::Button::new("Сканировать параметры телефона")).clicked() {
-                action = Some("settings_catalog".to_string());
             }
-            ui.add(
-                egui::TextEdit::singleline(&mut self.catalog_search)
-                    .hint_text("Поиск по найденным ключам…")
-                    .desired_width(250.0),
-            );
         });
-
-        if self.catalog_text.is_empty() {
-            ui.label("Каталог пока не сканировался.");
-        } else {
-            let search = self.catalog_search.to_lowercase();
-            egui::ScrollArea::vertical()
-                .max_height(240.0)
-                .show(ui, |ui| {
-                    for line in self.catalog_text.lines() {
-                        if search.is_empty() || line.to_lowercase().contains(&search) {
-                            ui.monospace(line);
-                        }
-                    }
-                });
-        }
 
         action
     }
