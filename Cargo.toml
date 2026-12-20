@@ -1,0 +1,10 @@
+[package]
+name = "android-control-web"
+version = "0.2.0"
+edition = "2021"
+description = "Local HTML dashboard and Rust backend for Android ADB diagnostics and owner recovery"
+license = "MIT"
+
+[[bin]]
+name = "android-control-web"
+path = "src/main.rs"
