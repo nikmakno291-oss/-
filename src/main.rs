@@ -195,29 +195,6 @@ fn random_token()->String{
     if ok==0 { return format!("{:?}-{}-{:?}",std::time::SystemTime::now(),std::process::id(),env::current_exe().ok()).bytes().map(|x|format!("{x:02x}")).collect(); }
     b.iter().map(|x|format!("{x:02x}")).collect()
 }
-fn handle(mut s:std::net::TcpStream,state:&State)->std::io::Result<()>{
-    let _=s.set_read_timeout(Some(Duration::from_secs(3)));
-    let mut data=Vec::new();let mut buf=[0u8;8192];let mut end=None;let mut len=0usize;
-    loop{let n=match s.read(&mut buf){Ok(0)=>break,Ok(n)=>n,Err(_)=>break};data.extend_from_slice(&buf[..n]);if data.len()>150000{return respond(&mut s,413,"text/plain","Too large")}
-        if end.is_none(){if let Some(p)=data.windows(4).position(|w|w==b"\r\n\r\n"){end=Some(p+4);let h=String::from_utf8_lossy(&data[..p]);for l in h.lines(){if let Some((k,v))=l.split_once(':'){if k.eq_ignore_ascii_case("content-length"){len=v.trim().parse().unwrap_or(0)}}}}}
-        if let Some(e)=end{if data.len()>=e+len{break}}
-    }
-    let e=match end{Some(x)=>x,None=>return respond(&mut s,400,"text/plain","Bad request")};
-    let h=String::from_utf8_lossy(&data[..e]);let first=h.lines().next().unwrap_or("");let mut p=first.split_whitespace();let method=p.next().unwrap_or("");let path=p.next().unwrap_or("/");
-    let auth=h.lines().any(|l|l.split_once(':').map(|(k,v)|k.eq_ignore_ascii_case("x-android-control-token")&&v.trim()==state.token).unwrap_or(false));
-    if method=="GET"&&path=="/"{return respond(&mut s,200,"text/html; charset=utf-8",&state.page)}
-    if !auth{return respond(&mut s,403,"application/json",r#"{"ok":false,"error":"Local session token rejected"}"#)}
-    if method=="GET"&&path=="/api/status"{return respond(&mut s,200,"application/json",&status_json(state))}
-    if method=="POST"&&path=="/api/run"{let body=String::from_utf8_lossy(&data[e..]);let f=parse_form(&body);let action=f.get("action").map(String::as_str).unwrap_or("");let serial=f.get("serial").map(String::as_str).unwrap_or("");let out=run_action(state,action,serial);return respond(&mut s,200,"application/json",&out)}
-    respond(&mut s,404,"text/plain","Not found")
-}
-fn respond(s:&mut std::net::TcpStream,code:u16,ct:&str,body:&str)->std::io::Result<()>{
-    let st=match code{200=>"OK",400=>"Bad Request",403=>"Forbidden",413=>"Payload Too Large",_=>"Not Found"};
-    write!(s,"HTTP/1.1 {code} {st}\r\nContent-Type: {ct}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",body.as_bytes().len())?;
-    s.write_all(body.as_bytes())?;s.flush()
-}
-fn parse_form(b:&str)->std::collections::HashMap<String,String>{b.split('&').filter_map(|x|{let(k,v)=x.split_once('=')?;Some((decode(k),decode(v)))}).collect()}
-fn decode(s:&str)->String{let b=s.as_bytes();let mut o=Vec::new();let mut i=0;while i<b.len(){if b[i]==b'+'{o.push(b' ');i+=1}else if b[i]==b'%'&&i+2<b.len(){if let Ok(v)=u8::from_str_radix(&s[i+1..i+3],16){o.push(v);i+=3}else{o.push(b[i]);i+=1}}else{o.push(b[i]);i+=1}}String::from_utf8_lossy(&o).to_string()}
 fn esc(s:&str)->String{s.chars().map(|c|match c{'"'=>"\\\"".into(),'\\'=>"\\\\".into(),'\n'=>"\\n".into(),'\r'=>"\\r".into(),'\t'=>"\\t".into(),x if x.is_control()=>" ".into(),x=>x.to_string()}).collect()}
 fn capture(p:&PathBuf,args:&[&str])->Result<String,String>{let mut cmd=Command::new(p);cmd.args(args);if let Some(dir)=p.parent(){cmd.current_dir(dir);}let x=cmd.output().map_err(|e|e.to_string())?;let a=String::from_utf8_lossy(&x.stdout);let b=String::from_utf8_lossy(&x.stderr);let all=format!("{}{}",a,if b.is_empty(){String::new()}else{format!("\n{b}")});if x.status.success(){Ok(all.trim().into())}else{Err(if all.trim().is_empty(){format!("Process exit: {}",x.status)}else{all.trim().into()})}}
 fn devices(out:&str)->String{let mut v=Vec::new();for l in out.lines().skip(1){let p:Vec<&str>=l.split_whitespace().collect();if p.len()>=2{let m=p.iter().find_map(|x|x.strip_prefix("model:")).unwrap_or("Android");v.push(format!(r#"{{"serial":"{}","state":"{}","model":"{}"}}"#,esc(p[0]),esc(p[1]),esc(m)))}}format!("[{}]",v.join(","))}
