@@ -6,26 +6,18 @@ use std::{
     path::PathBuf,
     process::{Command, Stdio},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver, Sender},
         Arc,
     },
     thread,
     time::{Duration, Instant},
 };
-use serde_json::{json, Value};
-use winit::{
-    application::ApplicationHandler,
-    dpi::LogicalSize,
-    event::WindowEvent,
-    event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
-    window::{Window, WindowId},
-};
-use wry::WebViewBuilder;
 
-const PAGE: &str = include_str!("../web/index.html");
+use eframe::egui;
+use serde_json::{json, Value};
+
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_OUTPUT_PER_STREAM: usize = 1024 * 1024;
-const MAX_IPC_MESSAGE: usize = 4096;
 
 struct TempDirectory(PathBuf);
 
@@ -39,36 +31,729 @@ struct State {
     adb: Option<PathBuf>,
     fastboot: Option<PathBuf>,
     _temp_dir: TempDirectory,
-    busy: AtomicBool,
 }
 
-#[derive(Debug)]
-enum UserEvent {
-    RunScript(String),
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Page {
+    Overview,
+    PhoneSettings,
+    Diagnostics,
+    Recovery,
+    Logs,
 }
 
-struct App {
-    window: Option<Window>,
-    webview: Option<wry::WebView>,
+struct DeviceInfo {
+    serial: String,
+    state: String,
+    model: String,
+}
+
+enum WorkerMessage {
+    Status(Value),
+    Action(Value),
+}
+
+struct NativeApp {
     state: Arc<State>,
-    proxy: EventLoopProxy<UserEvent>,
+    sender: Sender<WorkerMessage>,
+    receiver: Receiver<WorkerMessage>,
+    page: Page,
+    busy: bool,
+    scanned_once: bool,
+    devices: Vec<DeviceInfo>,
+    selected_serial: String,
+    connection_text: String,
+    adb_found: bool,
+    fastboot_found: bool,
+    fastboot_devices: String,
+    status_text: String,
+    last_output: String,
+    logs: Vec<String>,
+    settings_search: String,
+    catalog_search: String,
+    catalog_text: String,
+    confirmation: Option<(String, String, String)>,
+}
+
+const SETTING_GROUPS: &[(&str, &[(&str, &str, &str)])] = &[
+    (
+        "Сеть и подключения",
+        &[
+            ("Сеть и интернет", "Общие сетевые настройки устройства.", "open_network"),
+            ("Режим полёта", "Системные настройки авиарежима.", "open_airplane"),
+            ("Точки доступа APN", "Точки доступа мобильного оператора.", "open_apn"),
+            ("Wi-Fi", "Сети Wi-Fi и сохранённые подключения.", "open_wifi"),
+            ("Bluetooth", "Сопряжённые устройства и подключение.", "open_bluetooth"),
+            ("NFC", "Настройки NFC, если модуль присутствует.", "open_nfc"),
+            ("Передача данных", "Использование мобильного трафика.", "open_data"),
+            ("Точка доступа и модем", "Раздача интернет-подключения.", "open_hotspot"),
+            ("VPN", "Системные VPN-подключения.", "open_vpn"),
+            ("Трансляция экрана", "Поиск доступных экранов и устройств.", "open_cast"),
+        ],
+    ),
+    (
+        "Экран, звук и питание",
+        &[
+            ("Экран", "Яркость, тайм-аут и размер текста.", "open_display"),
+            ("Звук", "Громкость, сигналы и вибрация.", "open_sound"),
+            ("Батарея", "Состояние и энергосбережение.", "open_battery"),
+            ("Оптимизация батареи", "Системные исключения энергосбережения.", "open_battery_optimization"),
+            ("Хранилище", "Внутренняя память и накопители.", "open_storage"),
+        ],
+    ),
+    (
+        "Приложения и специальные доступы",
+        &[
+            ("Приложения", "Список установленных приложений.", "open_apps"),
+            ("Все приложения", "Полный системный список приложений.", "open_all_apps"),
+            ("Приложения по умолчанию", "Браузер и другие приложения по умолчанию.", "open_default_apps"),
+            ("Уведомления", "Системные настройки уведомлений.", "open_notifications"),
+            ("Уведомления приложений", "Настройки уведомлений всех приложений.", "open_all_app_notifications"),
+            ("История уведомлений", "История, если она поддерживается прошивкой.", "open_notification_history"),
+            ("Доступ к уведомлениям", "Приложения с доступом к уведомлениям.", "open_notification_access"),
+            ("Доступ «Не беспокоить»", "Разрешения для режима «Не беспокоить».", "open_do_not_disturb_access"),
+            ("Доступ к использованию", "Доступ к статистике использования приложений.", "open_usage_access"),
+            ("Поверх других окон", "Специальное разрешение отображать окна поверх других.", "open_overlay_access"),
+            ("Неизвестные приложения", "Системная страница разрешения установки APK.", "open_unknown_sources"),
+            ("Специальные возможности", "Accessibility и средства доступности.", "open_accessibility"),
+            ("Клавиатура и ввод", "Системные методы ввода.", "open_keyboard"),
+            ("Синтез речи", "Настройки Text-to-Speech.", "open_text_to_speech"),
+        ],
+    ),
+    (
+        "Конфиденциальность и система",
+        &[
+            ("Местоположение", "Системные настройки геолокации.", "open_location"),
+            ("Конфиденциальность", "Панель системной конфиденциальности.", "open_privacy"),
+            ("Безопасность", "Защита устройства и системные параметры.", "open_security"),
+            ("Дата и время", "Дата, время и часовой пояс.", "open_date_time"),
+            ("Язык и регион", "Язык интерфейса и региональные параметры.", "open_language"),
+            ("Аккаунты и синхронизация", "Учётные записи и синхронизация.", "open_accounts"),
+            ("О телефоне", "Сведения об устройстве и версиях ПО.", "open_device_info"),
+            ("Для разработчиков", "Developer options, если они уже включены.", "open_developer"),
+            ("Системное обновление", "Страница обновления Android, если есть.", "open_system_update"),
+            ("Поиск настроек", "Встроенный поиск системных настроек.", "open_app_search"),
+            ("Пользовательский словарь", "Системный словарь ввода.", "open_user_dictionary"),
+            ("Региональные настройки", "Региональные предпочтения Android.", "open_regional"),
+            ("Печать", "Системные службы печати.", "open_print"),
+        ],
+    ),
+];
+
+impl NativeApp {
+    fn new(cc: &eframe::CreationContext<'_>, state: Arc<State>) -> Self {
+        let mut visuals = egui::Visuals::dark();
+        visuals.panel_fill = egui::Color32::from_rgb(9, 16, 19);
+        visuals.window_fill = egui::Color32::from_rgb(13, 23, 26);
+        visuals.faint_bg_color = egui::Color32::from_rgb(12, 22, 25);
+        visuals.extreme_bg_color = egui::Color32::from_rgb(5, 9, 11);
+        visuals.selection.bg_fill = egui::Color32::from_rgb(25, 77, 65);
+        visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(15, 34, 32);
+        visuals.widgets.inactive.fg_stroke.color = egui::Color32::from_rgb(91, 231, 173);
+        visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(22, 54, 49);
+        visuals.widgets.hovered.fg_stroke.color = egui::Color32::from_rgb(125, 245, 196);
+        visuals.widgets.active.bg_fill = egui::Color32::from_rgb(24, 76, 63);
+        cc.egui_ctx.set_visuals(visuals);
+
+        let (sender, receiver) = mpsc::channel();
+
+        Self {
+            state,
+            sender,
+            receiver,
+            page: Page::Overview,
+            busy: false,
+            scanned_once: false,
+            devices: Vec::new(),
+            selected_serial: String::new(),
+            connection_text: "НЕ ПРОВЕРЕНО".into(),
+            adb_found: false,
+            fastboot_found: false,
+            fastboot_devices: String::new(),
+            status_text: "Подключи телефон по USB и запусти сканирование.".into(),
+            last_output: "Android Control запущен. Интерфейс работает как нативное приложение Windows.".into(),
+            logs: vec!["[SYSTEM] Нативное окно Android Control запущено.".into()],
+            settings_search: String::new(),
+            catalog_search: String::new(),
+            catalog_text: String::new(),
+            confirmation: None,
+        }
+    }
+
+    fn log(&mut self, message: impl Into<String>) {
+        let timestamp = chrono_time();
+        self.logs.push(format!("[{timestamp}] {}", message.into()));
+        if self.logs.len() > 500 {
+            let excess = self.logs.len() - 500;
+            self.logs.drain(0..excess);
+        }
+    }
+
+    fn start_scan(&mut self, ctx: &egui::Context) {
+        if self.busy {
+            return;
+        }
+
+        self.busy = true;
+        self.scanned_once = true;
+        self.status_text = "Сканирование ADB и Fastboot…".into();
+        self.log("Сканирование USB");
+        let state = Arc::clone(&self.state);
+        let sender = self.sender.clone();
+        let context = ctx.clone();
+
+        thread::spawn(move || {
+            let _ = sender.send(WorkerMessage::Status(status_json(&state)));
+            context.request_repaint();
+        });
+    }
+
+    fn start_action(&mut self, ctx: &egui::Context, action: String) {
+        if self.busy {
+            self.log("Операция пропущена: предыдущая команда ещё выполняется.");
+            return;
+        }
+
+        let serial = self.selected_serial.clone();
+        if action != "fastboot_audit" && action != "status" && !valid_serial(&serial) {
+            self.status_text = "Сначала выбери авторизованное ADB-устройство.".into();
+            self.log("Нет выбранного ADB-устройства.");
+            return;
+        }
+
+        self.busy = true;
+        self.log(format!("Запуск {action}"));
+        let state = Arc::clone(&self.state);
+        let sender = self.sender.clone();
+        let context = ctx.clone();
+
+        thread::spawn(move || {
+            let result = if action == "status" {
+                status_json(&state)
+            } else {
+                run_action(&state, &action, &serial)
+            };
+            let _ = sender.send(WorkerMessage::Action(result));
+            context.request_repaint();
+        });
+    }
+
+    fn receive_worker_messages(&mut self) {
+        while let Ok(message) = self.receiver.try_recv() {
+            self.busy = false;
+            match message {
+                WorkerMessage::Status(value) => self.apply_status(value),
+                WorkerMessage::Action(value) => {
+                    if value.get("devices").is_some() && value.get("adbFound").is_some() {
+                        self.apply_status(value);
+                        continue;
+                    }
+
+                    if value.get("ok").and_then(Value::as_bool) == Some(true) {
+                        let message = value
+                            .get("message")
+                            .and_then(Value::as_str)
+                            .unwrap_or("Операция завершена.")
+                            .to_string();
+                        self.last_output = message.clone();
+
+                        if let Some(catalog) = message.strip_prefix("SETTINGS_CATALOG\n") {
+                            self.catalog_text = catalog.to_string();
+                            self.catalog_search.clear();
+                            self.log("Каталог системных параметров загружен.");
+                        } else {
+                            self.log(message.clone());
+                        }
+                    } else {
+                        let error = value
+                            .get("error")
+                            .and_then(Value::as_str)
+                            .unwrap_or("Неизвестная ошибка")
+                            .to_string();
+                        self.last_output = format!("Ошибка: {error}");
+                        self.log(format!("ОШИБКА: {error}"));
+                    }
+                }
+            }
+        }
+    }
+
+    fn apply_status(&mut self, value: Value) {
+        self.adb_found = value.get("adbFound").and_then(Value::as_bool).unwrap_or(false);
+        self.fastboot_found = value
+            .get("fastbootFound")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        self.fastboot_devices = value
+            .get("fastbootDevices")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+
+        self.devices.clear();
+        if let Some(devices) = value.get("devices").and_then(Value::as_array) {
+            for device in devices {
+                let serial = device.get("serial").and_then(Value::as_str).unwrap_or("");
+                if serial.is_empty() {
+                    continue;
+                }
+                self.devices.push(DeviceInfo {
+                    serial: serial.to_string(),
+                    state: device
+                        .get("state")
+                        .and_then(Value::as_str)
+                        .unwrap_or("unknown")
+                        .to_string(),
+                    model: device
+                        .get("model")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Android")
+                        .to_string(),
+                });
+            }
+        }
+
+        if !self.devices.iter().any(|device| device.serial == self.selected_serial) {
+            self.selected_serial.clear();
+        }
+
+        let authorized = self.devices.iter().filter(|device| device.state == "device").count();
+        let unauthorized = self.devices.iter().filter(|device| device.state == "unauthorized").count();
+
+        self.connection_text = if authorized > 0 {
+            "ADB ПОДКЛЮЧЁН".into()
+        } else if unauthorized > 0 {
+            "НУЖНО ПОДТВЕРЖДЕНИЕ".into()
+        } else if !self.fastboot_devices.trim().is_empty() {
+            "FASTBOOT".into()
+        } else {
+            "НЕТ ПОДКЛЮЧЕНИЯ".into()
+        };
+
+        self.status_text = if authorized > 0 {
+            format!("Найдено авторизованных ADB-устройств: {authorized}.")
+        } else if unauthorized > 0 {
+            "Телефон обнаружен, но ADB не авторизован. Разблокируй телефон и подтверди RSA-запрос USB debugging.".into()
+        } else if !self.fastboot_devices.trim().is_empty() {
+            "Устройство обнаружено в Fastboot. Можно выполнить аудит в разделе «Диагностика».".into()
+        } else {
+            "Телефон пока не обнаружен. Проверь USB-кабель и включи USB debugging, если телефон доступен.".into()
+        };
+
+        self.last_output = self.status_text.clone();
+        self.log(format!(
+            "Сканирование завершено: ADB {}, Fastboot {}.",
+            self.devices.len(),
+            if self.fastboot_devices.trim().is_empty() { "нет устройств" } else { "обнаружено" }
+        ));
+    }
+
+    fn draw_overview(&mut self, ui: &mut egui::Ui) -> Option<String> {
+        ui.heading("Панель устройства");
+        ui.label("Подключение, базовая информация и быстрые действия.");
+        ui.add_space(12.0);
+
+        ui.horizontal_wrapped(|ui| {
+            ui.label(format!("ADB: {}", if self.adb_found { "встроен" } else { "недоступен" }));
+            ui.separator();
+            ui.label(format!("Fastboot: {}", if self.fastboot_found { "встроен" } else { "недоступен" }));
+            ui.separator();
+            ui.label(format!("Статус: {}", self.connection_text));
+        });
+
+        ui.add_space(8.0);
+        ui.group(|ui| {
+            ui.horizontal(|ui| {
+                ui.label("ADB-устройство:");
+                let selected = if self.selected_serial.is_empty() {
+                    "Выбери устройство".to_string()
+                } else {
+                    self.selected_serial.clone()
+                };
+
+                egui::ComboBox::from_id_salt("adb_device_picker")
+                    .selected_text(selected)
+                    .show_ui(ui, |ui| {
+                        for device in &self.devices {
+                            let text = format!("{} · {} · {}", device.serial, device.model, device.state);
+                            ui.selectable_value(
+                                &mut self.selected_serial,
+                                device.serial.clone(),
+                                text,
+                            );
+                        }
+                    });
+
+                if ui.add_enabled(!self.busy, egui::Button::new("Сканировать USB")).clicked() {
+                    // The action is started after this UI function returns.
+                }
+            });
+            ui.label(&self.status_text);
+            ui.label("Для управления нужен статус ADB: device. Статус unauthorized требует подтверждения на телефоне.");
+        });
+
+        let mut action = None;
+        ui.add_space(10.0);
+        ui.columns(3, |columns| {
+            columns[0].group(|ui| {
+                ui.strong("Сведения об устройстве");
+                ui.label("Модель, производитель, версия Android и API.");
+                if ui.add_enabled(!self.busy, egui::Button::new("Собрать сведения")).clicked() {
+                    action = Some("device_info".to_string());
+                }
+            });
+            columns[1].group(|ui| {
+                ui.strong("Аудит защиты");
+                ui.label("Verified Boot, загрузчик и шифрование — только чтение.");
+                if ui.add_enabled(!self.busy, egui::Button::new("Проверить защиту")).clicked() {
+                    action = Some("security_audit".to_string());
+                }
+            });
+            columns[2].group(|ui| {
+                ui.strong("Приложения");
+                ui.label("Список сторонних установленных пакетов.");
+                if ui.add_enabled(!self.busy, egui::Button::new("Список приложений")).clicked() {
+                    action = Some("apps".to_string());
+                }
+            });
+        });
+
+        ui.add_space(12.0);
+        ui.heading("Быстрые переключатели");
+        ui.label("Команды могут быть ограничены производителем или версией Android.");
+        for (label, on, off) in [
+            ("Wi-Fi", "wifi_on", "wifi_off"),
+            ("Мобильные данные", "data_on", "data_off"),
+            ("Bluetooth", "bluetooth_on", "bluetooth_off"),
+            ("NFC", "nfc_on", "nfc_off"),
+            ("Автоповорот", "rotation_on", "rotation_off"),
+            ("Экран при зарядке", "screen_stay_on", "screen_normal"),
+        ] {
+            ui.horizontal(|ui| {
+                ui.label(label);
+                if ui.add_enabled(!self.busy, egui::Button::new("ВКЛ")).clicked() {
+                    action = Some(on.to_string());
+                }
+                if ui.add_enabled(!self.busy, egui::Button::new("ВЫКЛ")).clicked() {
+                    action = Some(off.to_string());
+                }
+            });
+        }
+
+        ui.add_space(10.0);
+        ui.heading("Результат последней операции");
+        ui.add(
+            egui::TextEdit::multiline(&mut self.last_output)
+                .desired_rows(5)
+                .desired_width(f32::INFINITY)
+                .interactive(false),
+        );
+        action
+    }
+
+    fn draw_phone_settings(&mut self, ui: &mut egui::Ui) -> Option<String> {
+        ui.heading("Настройки телефона");
+        ui.label("Системные страницы Android, включая дополнительные и редко используемые разделы.");
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.label("Поиск:");
+            ui.add(
+                egui::TextEdit::singleline(&mut self.settings_search)
+                    .hint_text("батарея, уведомления, разрешения…")
+                    .desired_width(320.0),
+            );
+        });
+        ui.label("На конкретной прошивке некоторые системные страницы могут отсутствовать.");
+        let query = self.settings_search.to_lowercase();
+        let mut action = None;
+
+        for (group, items) in SETTING_GROUPS {
+            let matching = items.iter().filter(|(title, description, _)| {
+                query.is_empty()
+                    || title.to_lowercase().contains(&query)
+                    || description.to_lowercase().contains(&query)
+            }).count();
+
+            if matching == 0 {
+                continue;
+            }
+
+            egui::CollapsingHeader::new(*group)
+                .default_open(query.is_empty())
+                .show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        for (title, description, item_action) in *items {
+                            if !query.is_empty()
+                                && !title.to_lowercase().contains(&query)
+                                && !description.to_lowercase().contains(&query)
+                            {
+                                continue;
+                            }
+
+                            let response = ui.add_enabled(
+                                !self.busy,
+                                egui::Button::new(*title).min_size(egui::vec2(190.0, 34.0)),
+                            );
+                            if response.on_hover_text(*description).clicked() {
+                                action = Some((*item_action).to_string());
+                            }
+                        }
+                    });
+                });
+        }
+
+        ui.add_space(14.0);
+        ui.separator();
+        ui.heading("Обнаруженные системные параметры");
+        ui.label("Сканируются только имена ключей System, Secure и Global. Значения и личные данные не собираются.");
+        ui.horizontal(|ui| {
+            if ui.add_enabled(!self.busy, egui::Button::new("Сканировать параметры телефона")).clicked() {
+                action = Some("settings_catalog".to_string());
+            }
+            ui.add(
+                egui::TextEdit::singleline(&mut self.catalog_search)
+                    .hint_text("Поиск по найденным ключам…")
+                    .desired_width(250.0),
+            );
+        });
+
+        if self.catalog_text.is_empty() {
+            ui.label("Каталог пока не сканировался.");
+        } else {
+            let search = self.catalog_search.to_lowercase();
+            egui::ScrollArea::vertical()
+                .max_height(240.0)
+                .show(ui, |ui| {
+                    for line in self.catalog_text.lines() {
+                        if search.is_empty() || line.to_lowercase().contains(&search) {
+                            ui.monospace(line);
+                        }
+                    }
+                });
+        }
+
+        action
+    }
+
+    fn draw_diagnostics(&mut self, ui: &mut egui::Ui) -> Option<String> {
+        ui.heading("Диагностика и аудит");
+        ui.label("Техническая информация о собственном устройстве.");
+        ui.add_space(10.0);
+
+        let mut action = None;
+        for (title, description, key) in [
+            ("Состояние Android", "Модель, версия ОС, API и производитель.", "device_info"),
+            ("Проверка Verified Boot", "Чтение системных свойств защиты.", "security_audit"),
+            ("Список сторонних APK", "Показать package names приложений пользователя.", "apps"),
+            ("Fastboot audit", "Прочитать product и unlocked status, если устройство в Fastboot.", "fastboot_audit"),
+        ] {
+            ui.group(|ui| {
+                ui.strong(title);
+                ui.label(description);
+                if ui.add_enabled(!self.busy, egui::Button::new("Запустить")).clicked() {
+                    action = Some(key.to_string());
+                }
+            });
+            ui.add_space(5.0);
+        }
+
+        ui.add_space(10.0);
+        ui.heading("Результат");
+        ui.add(
+            egui::TextEdit::multiline(&mut self.last_output)
+                .desired_rows(12)
+                .desired_width(f32::INFINITY)
+                .interactive(false),
+        );
+        action
+    }
+
+    fn draw_recovery(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Восстановление доступа");
+        ui.label("Официальные пути восстановления устройства и аккаунта.");
+        ui.add_space(8.0);
+        ui.group(|ui| {
+            ui.strong("Важно");
+            ui.label("Если USB-отладка не была включена заранее и ПК не был авторизован, ADB не сможет управлять заблокированным телефоном.");
+            ui.label("Сброс устройства удаляет локальные данные. После сброса может потребоваться Google-аккаунт, который ранее был добавлен на телефон.");
+        });
+
+        ui.add_space(10.0);
+        ui.hyperlink_to(
+            "Восстановление Google-аккаунта",
+            "https://accounts.google.com/signin/recovery",
+        );
+        ui.hyperlink_to("Google Find Hub", "https://www.google.com/android/find/");
+        ui.hyperlink_to("Справка Android", "https://support.google.com/android/");
+
+        ui.add_space(16.0);
+        ui.heading("Режимы обслуживания");
+        ui.label("Эти действия перезагружают авторизованное устройство. Они не снимают пароль и не стирают данные.");
+        if ui.add_enabled(!self.busy, egui::Button::new("Перезагрузить в Recovery")).clicked() {
+            self.confirmation = Some((
+                "recovery".into(),
+                "Подтвердить Recovery".into(),
+                "Перезагрузить телефон в Android Recovery? Не выбирай factory reset, если не согласен потерять данные.".into(),
+            ));
+        }
+        if ui.add_enabled(!self.busy, egui::Button::new("Перезагрузить в Bootloader")).clicked() {
+            self.confirmation = Some((
+                "bootloader".into(),
+                "Подтвердить Bootloader".into(),
+                "Перезагрузить телефон в Bootloader/Fastboot?".into(),
+            ));
+        }
+
+        ui.add_space(12.0);
+        ui.group(|ui| {
+            ui.strong("Ограничения программы");
+            ui.label("Программа не показывает забытый экранный PIN, не отключает FRP и не расшифровывает данные. Не вводи PIN или пароль Google в AndroidControl.");
+        });
+    }
+
+    fn draw_logs(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.heading("Журнал операций");
+            if ui.button("Очистить").clicked() {
+                self.logs.clear();
+            }
+        });
+        egui::ScrollArea::vertical().stick_to_bottom(true).show(ui, |ui| {
+            for entry in &self.logs {
+                ui.monospace(entry);
+            }
+        });
+    }
+
+    fn draw_confirmation(&mut self, ctx: &egui::Context) -> Option<String> {
+        let Some((action, title, body)) = self.confirmation.clone() else {
+            return None;
+        };
+
+        let mut confirmed = false;
+        let mut cancelled = false;
+        egui::Window::new(title)
+            .collapsible(false)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.label(body);
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Подтвердить").clicked() {
+                        confirmed = true;
+                    }
+                    if ui.button("Отмена").clicked() {
+                        cancelled = true;
+                    }
+                });
+            });
+
+        if confirmed {
+            self.confirmation = None;
+            Some(action)
+        } else {
+            if cancelled {
+                self.confirmation = None;
+            }
+            None
+        }
+    }
+}
+
+impl eframe::App for NativeApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.receive_worker_messages();
+
+        if !self.scanned_once {
+            self.start_scan(&ctx);
+        }
+
+        egui::TopBottomPanel::top("app_header")
+            .exact_height(62.0)
+            .show(&ctx, |ui| {
+                ui.horizontal_centered(|ui| {
+                    ui.heading("ANDROID CONTROL");
+                    ui.label("RECOVERY LAB  /  NATIVE WINDOWS APP");
+                    ui.separator();
+                    ui.label(if self.busy { "ВЫПОЛНЯЕТСЯ…" } else { &self.connection_text });
+                    if ui.add_enabled(!self.busy, egui::Button::new("Сканировать USB")).clicked() {
+                        self.start_scan(&ctx);
+                    }
+                });
+            });
+
+        egui::SidePanel::left("app_navigation")
+            .resizable(false)
+            .exact_width(208.0)
+            .show(&ctx, |ui| {
+                ui.add_space(10.0);
+                ui.strong("РАЗДЕЛЫ");
+                ui.add_space(8.0);
+
+                for (page, label) in [
+                    (Page::Overview, "Обзор"),
+                    (Page::PhoneSettings, "Настройки телефона"),
+                    (Page::Diagnostics, "Диагностика"),
+                    (Page::Recovery, "Восстановление"),
+                    (Page::Logs, "Журнал"),
+                ] {
+                    if ui.selectable_label(self.page == page, label).clicked() {
+                        self.page = page;
+                    }
+                }
+
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                    ui.label("Локальная программа");
+                    ui.label("Без браузера и веб-сервера");
+                });
+            });
+
+        let mut action = None;
+        egui::CentralPanel::default().show(&ctx, |ui| {
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                action = match self.page {
+                    Page::Overview => self.draw_overview(ui),
+                    Page::PhoneSettings => self.draw_phone_settings(ui),
+                    Page::Diagnostics => self.draw_diagnostics(ui),
+                    Page::Recovery => {
+                        self.draw_recovery(ui);
+                        None
+                    }
+                    Page::Logs => {
+                        self.draw_logs(ui);
+                        None
+                    }
+                };
+            });
+        });
+
+        if let Some(confirmed_action) = self.draw_confirmation(&ctx) {
+            action = Some(confirmed_action);
+        }
+
+        if let Some(action) = action {
+            self.start_action(&ctx, action);
+        }
+
+        if self.busy {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+    }
 }
 
 fn main() {
     if let Err(error) = run() {
-        show_error(&format!(
-            "Android Control не удалось запустить.\n\n{error}\n\nДля встроенного окна требуется Microsoft Edge WebView2 Runtime."
-        ));
+        show_error(&format!("Android Control не удалось запустить.\n\n{error}"));
     }
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let token = random_token()?;
     let temp_dir = env::temp_dir().join(format!("AndroidControl-{token}"));
-
-    // create_dir is intentional: never reuse an existing directory.
     fs::create_dir(&temp_dir)?;
     let temp_cleanup = TempDirectory(temp_dir.clone());
+
     write_embedded(&temp_dir.join("adb.exe"), include_bytes!("../platform-tools/adb.exe"))?;
     write_embedded(
         &temp_dir.join("fastboot.exe"),
@@ -87,156 +772,28 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         adb: Some(temp_dir.join("adb.exe")),
         fastboot: Some(temp_dir.join("fastboot.exe")),
         _temp_dir: temp_cleanup,
-        busy: AtomicBool::new(false),
     });
 
-    let event_loop = EventLoop::<UserEvent>::with_user_event().build()?;
-    let proxy = event_loop.create_proxy();
-    let mut app = App {
-        window: None,
-        webview: None,
-        state,
-        proxy,
+    let native_options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("Android Control // Recovery Lab")
+            .with_inner_size([1120.0, 800.0])
+            .with_min_inner_size([820.0, 620.0]),
+        ..Default::default()
     };
-    event_loop.run_app(&mut app)?;
+
+    eframe::run_native(
+        "Android Control",
+        native_options,
+        Box::new(move |cc| Ok(Box::new(NativeApp::new(cc, Arc::clone(&state))))),
+    )?;
+
     Ok(())
 }
 
 fn write_embedded(path: &PathBuf, bytes: &[u8]) -> std::io::Result<()> {
     let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
     file.write_all(bytes)
-}
-
-impl ApplicationHandler<UserEvent> for App {
-    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.window.is_some() {
-            return;
-        }
-
-        let attributes = Window::default_attributes()
-            .with_title("Android Control // Recovery Lab")
-            .with_inner_size(LogicalSize::new(1080, 760))
-            .with_min_inner_size(LogicalSize::new(780, 600));
-
-        let window = match event_loop.create_window(attributes) {
-            Ok(window) => window,
-            Err(error) => {
-                show_error(&format!("Не удалось создать окно: {error}"));
-                event_loop.exit();
-                return;
-            }
-        };
-
-        let state = Arc::clone(&self.state);
-        let proxy = self.proxy.clone();
-
-        let builder = WebViewBuilder::new()
-            .with_html(PAGE)
-            // The embedded document is loaded with NavigateToString (about:blank).
-            // Do not allow this privileged WebView to navigate to remote content.
-            .with_navigation_handler(|url| url == "about:blank")
-            .with_devtools(false)
-            .with_ipc_handler(move |request| {
-                if request.uri().to_string() != "about:blank" {
-                    send_result(&proxy, json!({
-                        "ok": false,
-                        "error": "IPC-запрос отклонён: недоверенный источник."
-                    }));
-                    return;
-                }
-                let raw = request.body().to_owned();
-                let state = Arc::clone(&state);
-                let proxy = proxy.clone();
-
-                if raw.len() > MAX_IPC_MESSAGE {
-                    send_result(&proxy, json!({
-                        "ok": false,
-                        "error": "Слишком большой запрос интерфейса."
-                    }));
-                    return;
-                }
-
-                if state
-                    .busy
-                    .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-                    .is_err()
-                {
-                    send_result(&proxy, json!({
-                        "ok": false,
-                        "error": "Предыдущая операция ещё выполняется. Дождись её завершения."
-                    }));
-                    return;
-                }
-
-                // Keep ADB/Fastboot work off the WebView message thread.
-                thread::spawn(move || {
-                    let result = match serde_json::from_str::<Value>(&raw) {
-                        Ok(value) => dispatch(&state, &value),
-                        Err(error) => json!({
-                            "ok": false,
-                            "error": format!("Некорректный запрос интерфейса: {error}")
-                        }),
-                    };
-                    state.busy.store(false, Ordering::Release);
-                    send_result(&proxy, result);
-                });
-            });
-
-        let webview = match builder.build(&window) {
-            Ok(webview) => webview,
-            Err(error) => {
-                show_error(&format!("Не удалось создать встроенное окно WebView2: {error}"));
-                event_loop.exit();
-                return;
-            }
-        };
-
-        self.window = Some(window);
-        self.webview = Some(webview);
-    }
-
-    fn window_event(
-        &mut self,
-        event_loop: &ActiveEventLoop,
-        _window_id: WindowId,
-        event: WindowEvent,
-    ) {
-        match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
-            WindowEvent::Resized(_) => {}
-            _ => {}
-        }
-    }
-
-    fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: UserEvent) {
-        if let (Some(webview), UserEvent::RunScript(script)) = (&self.webview, event) {
-            let _ = webview.evaluate_script(&script);
-        }
-    }
-}
-
-fn send_result(proxy: &EventLoopProxy<UserEvent>, result: Value) {
-    // Pass JSON through JSON.parse using a serialized JS string literal.
-    // This avoids inserting device-provided text directly into executable JS.
-    let payload = serde_json::to_string(&result).unwrap_or_else(|_| {
-        r#"{"ok":false,"error":"Не удалось сериализовать ответ."}"#.to_string()
-    });
-    let literal = serde_json::to_string(&payload).unwrap_or_else(|_| "\"{}\"".to_string());
-    let literal = literal
-        .replace('\u{2028}', "\\u2028")
-        .replace('\u{2029}', "\\u2029");
-    let script = format!("window.__nativeResult(JSON.parse({literal}));");
-    let _ = proxy.send_event(UserEvent::RunScript(script));
-}
-
-fn dispatch(state: &State, message: &Value) -> Value {
-    let action = message.get("action").and_then(Value::as_str).unwrap_or("");
-    let serial = message.get("serial").and_then(Value::as_str).unwrap_or("");
-
-    if action == "status" {
-        return status_json(state);
-    }
-    run_action(state, action, serial)
 }
 
 #[cfg(windows)]
@@ -283,7 +840,22 @@ fn random_token() -> Result<String, Box<dyn std::error::Error>> {
 
 #[cfg(not(windows))]
 fn random_token() -> Result<String, Box<dyn std::error::Error>> {
-    Err("Android Control собирается и запускается как Windows-приложение.".into())
+    Err("Android Control предназначен для Windows.".into())
+}
+
+fn chrono_time() -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let seconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or_default();
+    let day_seconds = seconds % 86_400;
+    format!(
+        "{:02}:{:02}:{:02}",
+        day_seconds / 3_600,
+        (day_seconds % 3_600) / 60,
+        day_seconds % 60
+    )
 }
 
 fn read_limited<R: Read>(mut reader: R) -> std::io::Result<(Vec<u8>, bool)> {
@@ -325,8 +897,6 @@ fn capture(path: &PathBuf, args: &[&str]) -> Result<String, String> {
     let mut child = command.spawn().map_err(|error| error.to_string())?;
     let stdout = child.stdout.take().ok_or("Не удалось открыть stdout процесса.")?;
     let stderr = child.stderr.take().ok_or("Не удалось открыть stderr процесса.")?;
-
-    // Drain both pipes concurrently so a full pipe cannot deadlock the child.
     let stdout_reader = thread::spawn(move || read_limited(stdout));
     let stderr_reader = thread::spawn(move || read_limited(stderr));
 
@@ -497,31 +1067,29 @@ fn setting_intent(action: &str) -> Option<&'static str> {
         "open_date_time" => "android.settings.DATE_SETTINGS",
         "open_language" => "android.settings.LOCALE_SETTINGS",
         "open_accounts" => "android.settings.SYNC_SETTINGS",
-        "open_user_dictionary" => "android.settings.USER_DICTIONARY_SETTINGS",
-        "open_regional" => "android.settings.REGIONAL_PREFERENCES_SETTINGS",
-        "open_system_update" => "android.settings.SYSTEM_UPDATE_SETTINGS",
-        "open_app_search" => "android.settings.APP_SEARCH_SETTINGS",
         "open_developer" => "android.settings.APPLICATION_DEVELOPMENT_SETTINGS",
         "open_vpn" => "android.settings.VPN_SETTINGS",
         "open_cast" => "android.settings.CAST_SETTINGS",
         "open_print" => "android.settings.ACTION_PRINT_SETTINGS",
         "open_keyboard" => "android.settings.INPUT_METHOD_SETTINGS",
         "open_text_to_speech" => "android.settings.TTS_SETTINGS",
+        "open_user_dictionary" => "android.settings.USER_DICTIONARY_SETTINGS",
+        "open_regional" => "android.settings.REGIONAL_PREFERENCES_SETTINGS",
+        "open_system_update" => "android.settings.SYSTEM_UPDATE_SETTINGS",
+        "open_app_search" => "android.settings.APP_SEARCH_SETTINGS",
         _ => return None,
     })
 }
 
 fn open_settings(state: &State, serial: &str, action: &str) -> Result<String, String> {
-    let intent = setting_intent(action)
-        .ok_or_else(|| "Неизвестный раздел настроек.".to_string())?;
-    adb(state, serial, &["shell", "am", "start", "-a", intent])
-        .map(|output| {
-            if output.is_empty() {
-                format!("Открытие раздела {intent} запрошено.")
-            } else {
-                output
-            }
-        })
+    let intent = setting_intent(action).ok_or_else(|| "Неизвестный раздел настроек.".to_string())?;
+    adb(state, serial, &["shell", "am", "start", "-a", intent]).map(|output| {
+        if output.is_empty() {
+            format!("Открытие раздела {intent} запрошено.")
+        } else {
+            output
+        }
+    })
 }
 
 fn err(message: &str) -> Value {
@@ -592,45 +1160,21 @@ fn run_action(state: &State, action: &str, serial: &str) -> Value {
             ))
         })(),
         "apps" => adb(state, serial, &["shell", "pm", "list", "packages", "-3"]),
+        setting_action if setting_intent(setting_action).is_some() => {
+            open_settings(state, serial, setting_action)
+        }
         "wifi_on" => adb(state, serial, &["shell", "svc", "wifi", "enable"]),
         "wifi_off" => adb(state, serial, &["shell", "svc", "wifi", "disable"]),
         "data_on" => adb(state, serial, &["shell", "svc", "data", "enable"]),
         "data_off" => adb(state, serial, &["shell", "svc", "data", "disable"]),
-        "bluetooth_on" => adb(
-            state,
-            serial,
-            &["shell", "cmd", "bluetooth_manager", "enable"],
-        ),
-        "bluetooth_off" => adb(
-            state,
-            serial,
-            &["shell", "cmd", "bluetooth_manager", "disable"],
-        ),
+        "bluetooth_on" => adb(state, serial, &["shell", "cmd", "bluetooth_manager", "enable"]),
+        "bluetooth_off" => adb(state, serial, &["shell", "cmd", "bluetooth_manager", "disable"]),
         "nfc_on" => adb(state, serial, &["shell", "svc", "nfc", "enable"]),
         "nfc_off" => adb(state, serial, &["shell", "svc", "nfc", "disable"]),
-        "rotation_on" => adb(
-            state,
-            serial,
-            &["shell", "settings", "put", "system", "accelerometer_rotation", "1"],
-        ),
-        "rotation_off" => adb(
-            state,
-            serial,
-            &["shell", "settings", "put", "system", "accelerometer_rotation", "0"],
-        ),
-        "screen_stay_on" => adb(
-            state,
-            serial,
-            &["shell", "settings", "put", "global", "stay_on_while_plugged_in", "7"],
-        ),
-        "screen_normal" => adb(
-            state,
-            serial,
-            &["shell", "settings", "put", "global", "stay_on_while_plugged_in", "0"],
-        ),
-        setting_action if setting_intent(setting_action).is_some() => {
-            open_settings(state, serial, setting_action)
-        },
+        "rotation_on" => adb(state, serial, &["shell", "settings", "put", "system", "accelerometer_rotation", "1"]),
+        "rotation_off" => adb(state, serial, &["shell", "settings", "put", "system", "accelerometer_rotation", "0"]),
+        "screen_stay_on" => adb(state, serial, &["shell", "settings", "put", "global", "stay_on_while_plugged_in", "7"]),
+        "screen_normal" => adb(state, serial, &["shell", "settings", "put", "global", "stay_on_while_plugged_in", "0"]),
         "recovery" => adb(state, serial, &["reboot", "recovery"])
             .map(|_| "Перезагрузка в Recovery запрошена. Сброс данных не выполнялся.".into()),
         "bootloader" => adb(state, serial, &["reboot", "bootloader"])
@@ -650,14 +1194,14 @@ fn run_action(state: &State, action: &str, serial: &str) -> Value {
                         .collect::<Vec<_>>();
 
                     match serials.as_slice() {
-                        [] => Err("Fastboot-устройство не обнаружено. Перейдите в bootloader и повторите.".into()),
-                        [serial] if valid_serial(serial) => {
-                            let product = capture(path, &["-s", serial, "getvar", "product"])
+                        [] => Err("Fastboot-устройство не обнаружено. Перейди в bootloader и повтори.".into()),
+                        [device_serial] if valid_serial(device_serial) => {
+                            let product = capture(path, &["-s", device_serial, "getvar", "product"])
                                 .unwrap_or_else(|error| error);
-                            let unlocked = capture(path, &["-s", serial, "getvar", "unlocked"])
+                            let unlocked = capture(path, &["-s", device_serial, "getvar", "unlocked"])
                                 .unwrap_or_else(|error| error);
                             Ok(format!(
-                                "Fastboot device: {serial}\n\nProduct:\n{product}\n\nUnlocked:\n{unlocked}\n\nТолько чтение."
+                                "Fastboot device: {device_serial}\n\nProduct:\n{product}\n\nUnlocked:\n{unlocked}\n\nТолько чтение."
                             ))
                         }
                         [_] => Err("Fastboot вернул некорректный идентификатор устройства.".into()),
