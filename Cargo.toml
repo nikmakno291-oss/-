@@ -1,10 +1,15 @@
 [package]
 name = "android-control-web"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
-description = "Local HTML dashboard and Rust backend for Android ADB diagnostics and owner recovery"
+description = "Native Windows Android diagnostics desktop application with embedded HTML and Rust"
 license = "MIT"
 
 [[bin]]
-name = "android-control-web"
+name = "android-control"
 path = "src/main.rs"
+
+[dependencies]
+serde_json = "1"
+winit = "0.30.12"
+wry = "0.58.2"
