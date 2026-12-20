@@ -1574,14 +1574,12 @@ mod tests {
             "valid.key_2=anything=else\n",
         );
         let keys = parse_settings_keys(output, "system");
-        assert_eq!(
-            keys,
-            vec![
-                "[system] screen_brightness",
-                "[system] device_name",
-                "[system] valid.key_2",
-            ]
-        );
+        let expected = vec![
+            "[system] screen_brightness".to_string(),
+            "[system] device_name".to_string(),
+            "[system] valid.key_2".to_string(),
+        ];
+        assert_eq!(keys, expected);
         assert!(!keys.iter().any(|key| key.contains("Private Phone Name")));
     }
 
