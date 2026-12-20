@@ -1,4 +1,4 @@
-name: Build Android Control Standalone EXE
+name: Build Android Control Native EXE
 on:
   push:
     branches: [main, security-hardening]
