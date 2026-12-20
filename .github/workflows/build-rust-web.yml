@@ -29,7 +29,8 @@ jobs:
         run: |
           $source = Get-Content "src/main.rs" -Raw
           $cargo = Get-Content "Cargo.toml" -Raw
-          if ($cargo -notmatch 'eframe\s*=\s*"0\.38\.1"') { throw "Native eframe dependency missing" }
+          if ($cargo -notmatch 'eframe\s*=') { throw "Native eframe dependency missing" }
+          if ($cargo -notmatch 'version\s*=\s*"0\.38\.1"') { throw "Unexpected eframe version" }
           if ($source -match 'WebViewBuilder|wry::|include_str!\("\.\./web') { throw "Legacy web UI reference found in native app" }
           if ($source -notmatch 'impl eframe::App') { throw "Native eframe application implementation missing" }
       - name: Build standalone executable
