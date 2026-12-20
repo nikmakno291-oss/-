@@ -75,12 +75,27 @@ footer{padding:15px 25px;color:#526b68;border-top:1px solid var(--line);font-siz
 </main></div>
 <footer>ANDROID CONTROL · local-only interface · diagnostics do not modify security state</footer>
 <script>
-const TOKEN="__TOKEN__";
 const $=id=>document.getElementById(id);
 function log(s){$("output").textContent+="\n["+new Date().toLocaleTimeString()+"] "+s;$("output").scrollTop=$("output").scrollHeight}
 document.querySelectorAll(".nav").forEach(b=>b.addEventListener("click",()=>{document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x===b));["home","audit","recovery","logs"].forEach(x=>$(x).classList.toggle("hidden",x!==b.dataset.tab))}));
-async function api(url,body){const opts={headers:{"X-Android-Control-Token":TOKEN}};if(body){opts.method="POST";opts.headers["Content-Type"]="application/x-www-form-urlencoded";opts.body=new URLSearchParams(body)}const r=await fetch(url,opts);if(!r.ok)throw Error("Local server: HTTP "+r.status);return r.json()}
-async function refresh(){ $("status").textContent="Сканирую ADB и Fastboot…";try{const d=await api("/api/status");$("adbState").textContent=d.adbFound?"adb.exe найден":"adb.exe не найден";$("fastState").textContent=d.fastbootFound?"fastboot.exe найден":"fastboot.exe не найден";const select=$("device");select.innerHTML="";d.devices.forEach(x=>{const o=document.createElement("option");o.value=x.serial;o.textContent=x.serial+" · "+x.model+" · "+x.state;select.append(o)});const authorized=d.devices.filter(x=>x.state==="device").length;const unauthorized=d.devices.filter(x=>x.state==="unauthorized").length;$("conn").textContent=authorized?"● ADB ПОДКЛЮЧЁН":unauthorized?"● НУЖНО ПОДТВЕРЖДЕНИЕ":"● НЕТ ПОДКЛЮЧЕНИЯ";$("conn").style.color=authorized?"var(--green)":unauthorized?"var(--amber)":"var(--red)";$("status").textContent=authorized?"Авторизованных устройств: "+authorized+". Можно запускать диагностику.":unauthorized?"Телефон обнаружен, но ADB не авторизован. Разблокируйте устройство и подтвердите запрос USB debugging.":d.fastbootDevices.trim()?"Устройство обнаружено в Fastboot. Перейдите в раздел «Диагностика».":"Телефон пока не обнаружен. Подключите USB-кабель и включите USB debugging, если телефон доступен.";log("Сканирование завершено: ADB "+d.devices.length+" устройство(а).")}catch(e){$("status").textContent=e.message;log("Ошибка сканирования: "+e.message)}}
-async function run(action){const serial=$("device").value;if(!serial&&action!=="fastboot_audit"){alert("Нет авторизованного ADB-устройства. Сначала подключите телефон.");return}log("Запуск "+action);try{const d=await api("/api/run",{action,serial});if(d.ok){log(d.message);alert(d.message.length>900?d.message.slice(0,900)+"…":d.message)}else{log("ОШИБКА: "+d.error);alert(d.error)}}catch(e){log("Ошибка: "+e.message);alert(e.message)}}
+function nativeCall(action,serial=""){if(!window.ipc||!window.ipc.postMessage){log("Ошибка: native IPC недоступен.");return}window.ipc.postMessage(JSON.stringify({action,serial}))}
+window.__nativeResult=function(d){
+  if(d.devices!==undefined&&d.adbFound!==undefined){
+    $("adbState").textContent=d.adbFound?"adb.exe встроен":"ADB недоступен";
+    $("fastState").textContent=d.fastbootFound?"fastboot.exe встроен":"Fastboot недоступен";
+    const select=$("device");select.innerHTML="";
+    d.devices.forEach(x=>{const o=document.createElement("option");o.value=x.serial;o.textContent=x.serial+" · "+x.model+" · "+x.state;select.append(o)});
+    const authorized=d.devices.filter(x=>x.state==="device").length;
+    const unauthorized=d.devices.filter(x=>x.state==="unauthorized").length;
+    $("conn").textContent=authorized?"● ADB ПОДКЛЮЧЁН":unauthorized?"● НУЖНО ПОДТВЕРЖДЕНИЕ":"● НЕТ ПОДКЛЮЧЕНИЯ";
+    $("conn").style.color=authorized?"var(--green)":unauthorized?"var(--amber)":"var(--red)";
+    $("status").textContent=authorized?"Авторизованных устройств: "+authorized+". Можно запускать диагностику.":unauthorized?"Телефон обнаружен, но ADB не авторизован. Разблокируйте устройство и подтвердите запрос USB debugging.":d.fastbootDevices&&d.fastbootDevices.trim()?"Устройство обнаружено в Fastboot. Перейдите в раздел «Диагностика».":"Телефон пока не обнаружен. Подключите USB-кабель и включите USB debugging, если телефон доступен.";
+    log("Сканирование завершено: ADB "+d.devices.length+" устройство(а).");return;
+  }
+  if(d.ok){log(d.message||"Операция завершена.");alert(d.message||"Готово.");}
+  else{log("ОШИБКА: "+(d.error||"Неизвестная ошибка"));alert(d.error||"Неизвестная ошибка");}
+};
+function refresh(){$("status").textContent="Сканирую ADB и Fastboot…";nativeCall("status")}
+function run(action){const serial=$("device").value;if(!serial&&action!=="fastboot_audit"){alert("Нет авторизованного ADB-устройства. Сначала подключите телефон.");return}log("Запуск "+action);nativeCall(action,serial)}
 refresh();
 </script></body></html>
