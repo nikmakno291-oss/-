@@ -775,6 +775,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     });
 
     let native_options = eframe::NativeOptions {
+        renderer: eframe::Renderer::Glow,
         viewport: egui::ViewportBuilder::default()
             .with_title("Android Control // Recovery Lab")
             .with_inner_size([1120.0, 800.0])
