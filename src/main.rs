@@ -676,7 +676,7 @@ impl eframe::App for NativeApp {
                     ui.heading("ANDROID CONTROL");
                     ui.label("RECOVERY LAB  /  NATIVE WINDOWS APP");
                     ui.separator();
-                    ui.label(if self.busy { "ВЫПОЛНЯЕТСЯ…" } else { &self.connection_text });
+                    ui.label(if self.busy { "ВЫПОЛНЯЕТСЯ…" } else { self.connection_text.as_str() });
                     if ui.add_enabled(!self.busy, egui::Button::new("Сканировать USB")).clicked() {
                         self.start_scan(&ctx);
                     }
