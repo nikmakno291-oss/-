@@ -37,6 +37,10 @@ jobs:
           if ($source -match 'WebViewBuilder|wry::|include_str!\("\.\./web') { throw "Legacy web UI reference found in native app" }
           if ($source -notmatch 'impl eframe::App') { throw "Native eframe application implementation missing" }
           if ($source -notmatch 'include_str!\("\.\./VERSION\.txt"') { throw "Application version is not embedded from VERSION.txt" }
+          if (!(Test-Path "assets/AndroidControl.ico")) { throw "Windows app icon missing" }
+          if (!(Test-Path "build.rs")) { throw "Windows resource build script missing" }
+      - name: Run regression tests
+        run: cargo test --release
       - name: Build standalone executable
         run: cargo build --release
       - name: Prepare single EXE
