@@ -358,6 +358,7 @@ impl NativeApp {
         ui.heading("Панель устройства");
         ui.label("Подключение, базовая информация и быстрые действия.");
         ui.add_space(12.0);
+        let mut action = None;
 
         ui.horizontal_wrapped(|ui| {
             ui.label(format!("ADB: {}", if self.adb_found { "встроен" } else { "недоступен" }));
@@ -398,7 +399,6 @@ impl NativeApp {
             ui.label("Для управления нужен статус ADB: device. Статус unauthorized требует подтверждения на телефоне.");
         });
 
-        let mut action = None;
         ui.add_space(10.0);
         ui.columns(3, |columns| {
             columns[0].group(|ui| {
@@ -675,62 +675,84 @@ impl eframe::App for NativeApp {
             self.start_scan(&ctx);
         }
 
-        egui::TopBottomPanel::top("app_header")
-            .exact_height(62.0)
-            .show(&ctx, |ui| {
-                ui.horizontal_centered(|ui| {
-                    ui.heading("ANDROID CONTROL");
-                    ui.label("RECOVERY LAB  /  NATIVE WINDOWS APP");
-                    ui.separator();
-                    ui.label(if self.busy { "ВЫПОЛНЯЕТСЯ…" } else { self.connection_text.as_str() });
-                    if ui.add_enabled(!self.busy, egui::Button::new("Сканировать USB")).clicked() {
-                        self.start_scan(&ctx);
-                    }
-                });
-            });
-
-        egui::SidePanel::left("app_navigation")
-            .resizable(false)
-            .exact_width(208.0)
-            .show(&ctx, |ui| {
-                ui.add_space(10.0);
-                ui.strong("РАЗДЕЛЫ");
-                ui.add_space(8.0);
-
-                for (page, label) in [
-                    (Page::Overview, "Обзор"),
-                    (Page::PhoneSettings, "Настройки телефона"),
-                    (Page::Diagnostics, "Диагностика"),
-                    (Page::Recovery, "Восстановление"),
-                    (Page::Logs, "Журнал"),
-                ] {
-                    if ui.selectable_label(self.page == page, label).clicked() {
-                        self.page = page;
-                    }
-                }
-
-                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-                    ui.label("Локальная программа");
-                    ui.label("Без браузера и веб-сервера");
-                });
-            });
-
         let mut action = None;
-        egui::CentralPanel::default().show(&ctx, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                action = match self.page {
-                    Page::Overview => self.draw_overview(ui),
-                    Page::PhoneSettings => self.draw_phone_settings(ui),
-                    Page::Diagnostics => self.draw_diagnostics(ui),
-                    Page::Recovery => {
-                        self.draw_recovery(ui);
-                        None
-                    }
-                    Page::Logs => {
-                        self.draw_logs(ui);
-                        None
-                    }
-                };
+        ui.vertical(|ui| {
+            ui.horizontal_centered(|ui| {
+                ui.heading("ANDROID CONTROL");
+                ui.label("RECOVERY LAB  /  NATIVE WINDOWS APP");
+                ui.separator();
+                ui.label(if self.busy {
+                    "ВЫПОЛНЯЕТСЯ…"
+                } else {
+                    self.connection_text.as_str()
+                });
+                if ui
+                    .add_enabled(!self.busy, egui::Button::new("Сканировать USB"))
+                    .clicked()
+                {
+                    self.start_scan(&ctx);
+                }
+            });
+            ui.separator();
+
+            let content_height = ui.available_height();
+            ui.horizontal(|ui| {
+                ui.allocate_ui_with_layout(
+                    egui::vec2(208.0, content_height),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.add_space(10.0);
+                        ui.strong("РАЗДЕЛЫ");
+                        ui.add_space(8.0);
+
+                        for (page, label) in [
+                            (Page::Overview, "Обзор"),
+                            (Page::PhoneSettings, "Настройки телефона"),
+                            (Page::Diagnostics, "Диагностика"),
+                            (Page::Recovery, "Восстановление"),
+                            (Page::Logs, "Журнал"),
+                        ] {
+                            if ui.selectable_label(self.page == page, label).clicked() {
+                                self.page = page;
+                            }
+                        }
+
+                        ui.with_layout(
+                            egui::Layout::bottom_up(egui::Align::Min),
+                            |ui| {
+                                ui.label("Локальная программа");
+                                ui.label("Без браузера и веб-сервера");
+                            },
+                        );
+                    },
+                );
+
+                ui.separator();
+
+                let main_size = ui.available_size();
+                ui.allocate_ui_with_layout(
+                    main_size,
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        egui::ScrollArea::vertical()
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                action = match self.page {
+                                    Page::Overview => self.draw_overview(ui),
+                                    Page::PhoneSettings => self.draw_phone_settings(ui),
+                                    Page::Diagnostics => self.draw_diagnostics(ui),
+                                    Page::Recovery => {
+                                        self.draw_recovery(ui);
+                                        None
+                                    }
+                                    Page::Logs => {
+                                        self.draw_logs(ui);
+                                        None
+                                    }
+                                };
+                            });
+                    },
+                );
             });
         });
 
