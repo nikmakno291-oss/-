@@ -26,7 +26,7 @@ The executable embeds the Android Platform Tools binaries (ADB, Fastboot and req
 - Device model, manufacturer, Android version and API level.
 - Read-only diagnostics for Verified Boot, bootloader state and encryption properties.
 - Searchable shortcuts to standard and advanced Android Settings pages. Availability depends on the Android build and manufacturer firmware.
-- Read-only discovery of setting keys in Android System, Secure and Global namespaces; values are not collected or displayed.
+- Read-only discovery of setting keys in Android System, Secure and Global namespaces. ADB temporarily returns key/value pairs; the app discards values and only shows key names. Values are never logged or saved.
 - List third-party installed Android packages.
 - Manage selected connectivity/display settings through authorized ADB.
 - Reboot an already-authorized device to Recovery or Bootloader (no wipe, unlock, flash or erase command).
