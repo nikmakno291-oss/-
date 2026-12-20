@@ -215,9 +215,15 @@ impl NativeApp {
         }
 
         let serial = self.selected_serial.clone();
-        if action != "fastboot_audit" && action != "status" && !valid_serial(&serial) {
-            self.status_text = "Сначала выбери авторизованное ADB-устройство.".into();
-            self.log("Нет выбранного ADB-устройства.");
+        if action != "fastboot_audit"
+            && action != "status"
+            && (!valid_serial(&serial)
+                || !self.devices.iter().any(|device| {
+                    device.serial == serial && device.state == "device"
+                }))
+        {
+            self.status_text = "Сначала выбери авторизованное ADB-устройство со статусом device.".into();
+            self.log("Нет выбранного авторизованного ADB-устройства.");
             return;
         }
 
