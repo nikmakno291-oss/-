@@ -1,4 +1,4 @@
-name: Build Android Control HTML + Rust
+name: Build Android Control Standalone EXE
 on:
   push:
     branches: [main]
@@ -11,25 +11,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Download Android Platform Tools
+      - name: Download Android Platform Tools for embedding
         shell: pwsh
         run: |
           Invoke-WebRequest "https://dl.google.com/android/repository/platform-tools-latest-windows.zip" -OutFile platform-tools.zip
           Expand-Archive platform-tools.zip -DestinationPath .
-          if (!(Test-Path "platform-tools/adb.exe")) { throw "adb.exe missing" }
-          if (!(Test-Path "platform-tools/fastboot.exe")) { throw "fastboot.exe missing" }
-      - name: Build Rust application
+          foreach ($f in @("adb.exe","fastboot.exe","AdbWinApi.dll","AdbWinUsbApi.dll")) {
+            if (!(Test-Path "platform-tools/$f")) { throw "$f missing" }
+          }
+      - name: Build standalone executable
         run: cargo build --release
-      - name: Package
+      - name: Prepare single EXE
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force package/platform-tools | Out-Null
-          Copy-Item target/release/android-control-web.exe package/AndroidControl.exe
-          Copy-Item platform-tools/adb.exe,platform-tools/fastboot.exe,platform-tools/AdbWinApi.dll,platform-tools/AdbWinUsbApi.dll package/platform-tools/
-          Compress-Archive -Path package/* -DestinationPath AndroidControl-Windows.zip
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/android-control-web.exe dist/AndroidControl.exe
+          if (!(Test-Path "dist/AndroidControl.exe")) { throw "AndroidControl.exe missing" }
       - uses: actions/upload-artifact@v4
         with:
-          name: AndroidControl-HTML-Rust-Windows
-          path: AndroidControl-Windows.zip
+          name: AndroidControl-Standalone-EXE
+          path: dist/AndroidControl.exe
           if-no-files-found: error
           retention-days: 30
