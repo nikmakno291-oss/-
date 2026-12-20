@@ -31,8 +31,12 @@ jobs:
           $cargo = Get-Content "Cargo.toml" -Raw
           if ($cargo -notmatch 'eframe\s*=') { throw "Native eframe dependency missing" }
           if ($cargo -notmatch 'version\s*=\s*"0\.38\.1"') { throw "Unexpected eframe version" }
+          $versionFile = (Get-Content "VERSION.txt" -Raw).Trim()
+          $packageVersion = [regex]::Match($cargo, '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
+          if (!$versionFile -or $versionFile -ne $packageVersion) { throw "VERSION.txt and Cargo.toml version do not match" }
           if ($source -match 'WebViewBuilder|wry::|include_str!\("\.\./web') { throw "Legacy web UI reference found in native app" }
           if ($source -notmatch 'impl eframe::App') { throw "Native eframe application implementation missing" }
+          if ($source -notmatch 'include_str!\("\.\./VERSION\.txt"') { throw "Application version is not embedded from VERSION.txt" }
       - name: Build standalone executable
         run: cargo build --release
       - name: Prepare single EXE
