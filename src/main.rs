@@ -16,6 +16,7 @@ use std::{
 use eframe::egui;
 use serde_json::{json, Value};
 
+const APP_VERSION: &str = include_str!("../VERSION.txt");
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_OUTPUT_PER_STREAM: usize = 1024 * 1024;
 
@@ -679,7 +680,8 @@ impl eframe::App for NativeApp {
         ui.vertical(|ui| {
             ui.horizontal_centered(|ui| {
                 ui.heading("ANDROID CONTROL");
-                ui.label("RECOVERY LAB  /  NATIVE WINDOWS APP");
+                ui.label(format!("v{}", APP_VERSION.trim()));
+                ui.label("NATIVE DESKTOP APP  /  RECOVERY LAB");
                 ui.separator();
                 ui.label(if self.busy {
                     "ВЫПОЛНЯЕТСЯ…"
@@ -720,8 +722,8 @@ impl eframe::App for NativeApp {
                         ui.with_layout(
                             egui::Layout::bottom_up(egui::Align::Min),
                             |ui| {
-                                ui.label("Локальная программа");
-                                ui.label("Без браузера и веб-сервера");
+                                ui.label(format!("AndroidControl v{}", APP_VERSION.trim()));
+                                ui.label("Нативное приложение Windows");
                             },
                         );
                     },
