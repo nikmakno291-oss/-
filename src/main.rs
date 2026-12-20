@@ -385,7 +385,7 @@ impl NativeApp {
                     });
 
                 if ui.add_enabled(!self.busy, egui::Button::new("Сканировать USB")).clicked() {
-                    // The action is started after this UI function returns.
+                    action = Some("status".to_string());
                 }
             });
             ui.label(&self.status_text);
