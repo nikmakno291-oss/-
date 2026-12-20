@@ -24,15 +24,14 @@ jobs:
           foreach ($f in @("adb.exe","fastboot.exe","AdbWinApi.dll","AdbWinUsbApi.dll")) {
             if (!(Test-Path "platform-tools/$f")) { throw "$f missing" }
           }
-      - name: Validate settings shortcuts
+      - name: Verify native desktop UI
         shell: pwsh
         run: |
           $source = Get-Content "src/main.rs" -Raw
-          $ui = Get-Content "web/index.html" -Raw
-          $actions = [regex]::Matches($ui, "run\('(open_[a-z_]+)'\)") | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
-          foreach ($action in $actions) {
-            if (!$source.Contains('"' + $action + '" =>')) { throw "No native mapping for $action" }
-          }
+          $cargo = Get-Content "Cargo.toml" -Raw
+          if ($cargo -notmatch 'eframe\s*=\s*"0\.38\.1"') { throw "Native eframe dependency missing" }
+          if ($source -match 'WebViewBuilder|wry::|include_str!\("\.\./web') { throw "Legacy web UI reference found in native app" }
+          if ($source -notmatch 'impl eframe::App') { throw "Native eframe application implementation missing" }
       - name: Build standalone executable
         run: cargo build --release
       - name: Prepare single EXE
