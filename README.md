@@ -17,12 +17,13 @@ Open the latest successful run of **Build Android Control Native EXE** under Git
 
 The interface is rendered directly by egui in a native desktop window. The application does not embed a browser, WebView2, HTML page, JavaScript UI, localhost web server, or web-based IPC layer.
 
-The executable embeds the Android Platform Tools binaries (ADB, Fastboot and required Windows DLLs). They are extracted into a unique temporary per-session directory and removed when the application exits.
+The executable embeds the Android Platform Tools binaries (ADB, Fastboot and required Windows DLLs). They are extracted into a unique temporary per-session directory. ADB uses a private localhost port, does not take over another tool's ADB server, and is stopped when AndroidControl exits so the temporary directory can be removed.
 
 ## Features
 
 - Native desktop navigation: Overview, Phone Settings, Diagnostics, Recovery and Logs.
-- ADB and Fastboot device detection with explicit device selection.
+- ADB and Fastboot device detection. The only authorized connected phone is selected automatically; multiple phones require manual selection in the persistent top bar.
+- Native navigation with searchable Settings cards, visible descriptions, category counts and device selection available on every page.
 - Device model, manufacturer, Android version and API level.
 - Read-only diagnostics for Verified Boot, bootloader state and encryption properties.
 - Searchable shortcuts to standard and advanced Android Settings pages. Availability depends on the Android build and manufacturer firmware.
@@ -51,7 +52,7 @@ For Fastboot diagnostics, enter the device bootloader using its official key com
 
 ## Build
 
-Install stable Rust, then run `cargo build --release` after downloading Android SDK Platform Tools and placing the Windows binaries (adb.exe, fastboot.exe, AdbWinApi.dll, AdbWinUsbApi.dll) in platform-tools/. The GitHub Actions workflow downloads these files and embeds them in the standalone executable.
+Install stable Rust, run `cargo test --release`, then `cargo build --release` after downloading Android SDK Platform Tools and placing the Windows binaries (adb.exe, fastboot.exe, AdbWinApi.dll, AdbWinUsbApi.dll) in platform-tools/. The GitHub Actions workflow downloads these files and embeds them in the standalone executable.
 
 ## Security
 
