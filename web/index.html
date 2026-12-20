@@ -12,7 +12,9 @@ header{height:74px;border-bottom:1px solid var(--line);display:flex;align-items:
 .layout{display:grid;grid-template-columns:205px minmax(0,1fr);max-width:1450px;margin:auto;min-height:calc(100vh - 74px)}
 aside{border-right:1px solid var(--line);padding:22px 12px}.nav{width:100%;border:1px solid transparent;background:transparent;color:var(--muted);padding:12px 13px;text-align:left;border-radius:5px;margin:3px 0;cursor:pointer;font:inherit}.nav:hover,.nav.active{color:var(--green);background:#10201f;border-color:#1d4540}
 main{padding:25px;min-width:0}.topline{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap;margin-bottom:20px}h1{font-size:22px;margin:0 0 6px;letter-spacing:.5px}p.sub{color:var(--muted);margin:0}.row{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
-select{background:#091214;color:var(--text);border:1px solid var(--line);border-radius:4px;padding:10px 12px;min-width:140px}
+select,input{background:#091214;color:var(--text);border:1px solid var(--line);border-radius:4px;padding:10px 12px;min-width:140px}
+input[type="search"]{width:100%;min-width:0;font:inherit;outline:none}
+input[type="search"]:focus{border-color:var(--cyan)}
 button{background:#10211f;color:var(--green);border:1px solid #265149;border-radius:4px;padding:10px 13px;cursor:pointer;font-weight:650}button:hover{background:#17332e;border-color:var(--green)}button.secondary{color:var(--cyan);border-color:#22505a;background:#0d1b20}button.danger{color:var(--red);border-color:#65333b;background:#211116}
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}.card{background:linear-gradient(145deg,#101b1e,#0b1215);border:1px solid var(--line);border-radius:7px;padding:16px;min-width:0}.card h3{margin:0 0 8px;font-size:14px;color:var(--cyan)}.card p{color:var(--muted);font-size:12px;line-height:1.55;margin:0 0 13px}
 .panel{background:#0b1417;border:1px solid var(--line);border-radius:7px;padding:17px;margin-top:14px}.panel h2{font-size:14px;letter-spacing:1px;color:var(--green);margin:0 0 13px}.hidden{display:none!important}
@@ -28,7 +30,7 @@ footer{padding:15px 25px;color:#526b68;border-top:1px solid var(--line);font-siz
 <body>
 <header><div class="brand"><div class="logo">AC</div><div>ANDROID CONTROL<small>RECOVERY LAB // LOCAL MODE</small></div></div><div id="conn">● НЕ ПРОВЕРЕНО</div></header>
 <div class="layout"><aside>
-<button class="nav active" data-tab="home">⌂ Обзор</button><button class="nav" data-tab="audit">⌘ Диагностика</button><button class="nav" data-tab="recovery">⚕ Восстановление</button><button class="nav" data-tab="logs">▤ Журнал</button>
+<button class="nav active" data-tab="home">⌂ Обзор</button><button class="nav" data-tab="phone-settings">⚙ Настройки телефона</button><button class="nav" data-tab="audit">⌘ Диагностика</button><button class="nav" data-tab="recovery">⚕ Восстановление</button><button class="nav" data-tab="logs">▤ Журнал</button>
 </aside><main>
 <section id="home">
 <div class="topline"><div><h1>Панель устройства</h1><p class="sub">Определяем доступный уровень подключения.</p></div><button class="secondary" onclick="refresh()">⟳ Сканировать USB</button></div>
@@ -58,6 +60,73 @@ footer{padding:15px 25px;color:#526b68;border-top:1px solid var(--line);font-siz
 <button class="secondary" onclick="run('open_security')">Безопасность</button>
 <button class="secondary" onclick="run('open_apps')">Приложения</button>
 </div></div></section>
+
+<section id="phone-settings" class="hidden">
+<div class="topline">
+  <div><h1>Настройки телефона</h1><p class="sub">Системные страницы Android, включая дополнительные и редко используемые разделы.</p></div>
+  <button class="secondary" onclick="run('open_home')">Все настройки Android</button>
+</div>
+<div class="status">
+  Некоторые страницы скрыты производителем, удалены из Android Go или недоступны на этой версии прошивки. Программа может открыть только те системные экраны, которые реально поддерживаются телефоном. Системные ограничения и блокировки она не обходит.
+</div>
+<div class="panel">
+  <h2>ПОИСК ПО РАЗДЕЛАМ</h2>
+  <input id="settingSearch" type="search" placeholder="Например: батарея, уведомления, разрешения…" autocomplete="off">
+  <p class="hint" style="margin-top:8px">Поиск фильтрует пункты ниже. Для открытия нужен подключённый и авторизованный ADB.</p>
+</div>
+<div class="panel">
+  <h2>СЕТЬ И ПОДКЛЮЧЕНИЯ</h2>
+  <div class="grid">
+    <div class="card setting-tile" data-search="сеть интернет мобильные подключения"><h3>Сеть и интернет</h3><p>Общие сетевые настройки устройства.</p><button onclick="run('open_network')">Открыть</button></div>
+    <div class="card setting-tile" data-search="wi-fi вайфай беспроводная сеть"><h3>Wi‑Fi</h3><p>Сети Wi‑Fi и сохранённые подключения.</p><button onclick="run('open_wifi')">Открыть</button></div>
+    <div class="card setting-tile" data-search="bluetooth блютуз устройства"><h3>Bluetooth</h3><p>Подключённые устройства и сопряжение.</p><button onclick="run('open_bluetooth')">Открыть</button></div>
+    <div class="card setting-tile" data-search="nfc бесконтактная связь"><h3>NFC</h3><p>Настройки NFC, если модуль присутствует.</p><button onclick="run('open_nfc')">Открыть</button></div>
+    <div class="card setting-tile" data-search="мобильные данные трафик интернет"><h3>Передача данных</h3><p>Использование мобильного трафика.</p><button onclick="run('open_data')">Открыть</button></div>
+    <div class="card setting-tile" data-search="точка доступа модем раздача wi-fi"><h3>Точка доступа и модем</h3><p>Режим модема и раздача подключения.</p><button onclick="run('open_hotspot')">Открыть</button></div>
+    <div class="card setting-tile" data-search="vpn виртуальная частная сеть"><h3>VPN</h3><p>Системные VPN-подключения.</p><button onclick="run('open_vpn')">Открыть</button></div>
+    <div class="card setting-tile" data-search="трансляция cast экран"><h3>Трансляция экрана</h3><p>Поиск доступных экранов и устройств.</p><button onclick="run('open_cast')">Открыть</button></div>
+  </div>
+</div>
+<div class="panel">
+  <h2>ЭКРАН, ЗВУК И ПИТАНИЕ</h2>
+  <div class="grid">
+    <div class="card setting-tile" data-search="экран яркость размер шрифт дисплей"><h3>Экран</h3><p>Яркость, тайм-аут, размер текста и дисплей.</p><button onclick="run('open_display')">Открыть</button></div>
+    <div class="card setting-tile" data-search="звук громкость мелодия вибрация"><h3>Звук</h3><p>Громкость, сигналы и вибрация.</p><button onclick="run('open_sound')">Открыть</button></div>
+    <div class="card setting-tile" data-search="батарея аккумулятор энергосбережение"><h3>Батарея</h3><p>Состояние и энергосбережение.</p><button onclick="run('open_battery')">Открыть</button></div>
+    <div class="card setting-tile" data-search="оптимизация батареи фоновые приложения"><h3>Оптимизация батареи</h3><p>Системный список исключений энергосбережения.</p><button onclick="run('open_battery_optimization')">Открыть</button></div>
+    <div class="card setting-tile" data-search="память хранилище sd карта"><h3>Хранилище</h3><p>Внутренняя память и накопители.</p><button onclick="run('open_storage')">Открыть</button></div>
+  </div>
+</div>
+<div class="panel">
+  <h2>ПРИЛОЖЕНИЯ И ДОСТУПЫ</h2>
+  <div class="grid">
+    <div class="card setting-tile" data-search="приложения программы установленные"><h3>Приложения</h3><p>Список установленных приложений.</p><button onclick="run('open_apps')">Открыть</button></div>
+    <div class="card setting-tile" data-search="все приложения управление приложения"><h3>Все приложения</h3><p>Полный системный список приложений.</p><button onclick="run('open_all_apps')">Открыть</button></div>
+    <div class="card setting-tile" data-search="приложения по умолчанию браузер звонки"><h3>Приложения по умолчанию</h3><p>Браузер, помощник и другие приложения по умолчанию.</p><button onclick="run('open_default_apps')">Открыть</button></div>
+    <div class="card setting-tile" data-search="уведомления история уведомлений"><h3>Уведомления</h3><p>Системные настройки уведомлений.</p><button onclick="run('open_notifications')">Открыть</button></div>
+    <div class="card setting-tile" data-search="история уведомлений журнал"><h3>История уведомлений</h3><p>Дополнительная страница истории, если она есть в прошивке.</p><button onclick="run('open_notification_history')">Открыть</button></div>
+    <div class="card setting-tile" data-search="доступ использования статистика приложений"><h3>Доступ к использованию</h3><p>Специальный доступ к статистике использования приложений.</p><button onclick="run('open_usage_access')">Открыть</button></div>
+    <div class="card setting-tile" data-search="специальные возможности доступность"><h3>Специальные возможности</h3><p>Accessibility и системные средства доступности.</p><button onclick="run('open_accessibility')">Открыть</button></div>
+    <div class="card setting-tile" data-search="клавиатура ввод язык ввода"><h3>Клавиатура и ввод</h3><p>Системные настройки методов ввода.</p><button onclick="run('open_keyboard')">Открыть</button></div>
+    <div class="card setting-tile" data-search="озвучивание синтез речи tts"><h3>Синтез речи</h3><p>Настройки Text-to-Speech, если поддерживаются.</p><button onclick="run('open_text_to_speech')">Открыть</button></div>
+  </div>
+</div>
+<div class="panel">
+  <h2>КОНФИДЕНЦИАЛЬНОСТЬ И СИСТЕМА</h2>
+  <div class="grid">
+    <div class="card setting-tile" data-search="местоположение геолокация gps"><h3>Местоположение</h3><p>Системные настройки геолокации.</p><button onclick="run('open_location')">Открыть</button></div>
+    <div class="card setting-tile" data-search="конфиденциальность приватность"><h3>Конфиденциальность</h3><p>Системная панель конфиденциальности.</p><button onclick="run('open_privacy')">Открыть</button></div>
+    <div class="card setting-tile" data-search="безопасность экран блокировка сертификаты"><h3>Безопасность</h3><p>Защита устройства и системные параметры безопасности.</p><button onclick="run('open_security')">Открыть</button></div>
+    <div class="card setting-tile" data-search="дата время часовой пояс"><h3>Дата и время</h3><p>Дата, время и часовой пояс.</p><button onclick="run('open_date_time')">Открыть</button></div>
+    <div class="card setting-tile" data-search="язык регион локализация"><h3>Язык и регион</h3><p>Язык интерфейса и региональные параметры.</p><button onclick="run('open_language')">Открыть</button></div>
+    <div class="card setting-tile" data-search="аккаунты синхронизация учетные записи"><h3>Аккаунты и синхронизация</h3><p>Учётные записи и синхронизация системы.</p><button onclick="run('open_accounts')">Открыть</button></div>
+    <div class="card setting-tile" data-search="информация о телефоне устройство версия"><h3>О телефоне</h3><p>Сведения об устройстве и версиях программного обеспечения.</p><button onclick="run('open_device_info')">Открыть</button></div>
+    <div class="card setting-tile" data-search="разработчики отладка usb"><h3>Для разработчиков</h3><p>Developer options, если они уже включены.</p><button onclick="run('open_developer')">Открыть</button></div>
+    <div class="card setting-tile" data-search="печать принтер"><h3>Печать</h3><p>Системные службы печати, если доступны.</p><button onclick="run('open_print')">Открыть</button></div>
+  </div>
+</div>
+</section>
+
 <section id="audit" class="hidden">
 <div class="topline"><div><h1>Диагностика и аудит</h1><p class="sub">Техническая информация о собственном устройстве.</p></div></div>
 <div class="grid">
@@ -95,7 +164,14 @@ footer{padding:15px 25px;color:#526b68;border-top:1px solid var(--line);font-siz
 <script>
 const $=id=>document.getElementById(id);
 function log(s){$("output").textContent+="\n["+new Date().toLocaleTimeString()+"] "+s;$("output").scrollTop=$("output").scrollHeight}
-document.querySelectorAll(".nav").forEach(b=>b.addEventListener("click",()=>{document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x===b));["home","audit","recovery","logs"].forEach(x=>$(x).classList.toggle("hidden",x!==b.dataset.tab))}));
+document.querySelectorAll(".nav").forEach(b=>b.addEventListener("click",()=>{document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x===b));["home","phone-settings","audit","recovery","logs"].forEach(x=>$(x).classList.toggle("hidden",x!==b.dataset.tab))}));
+$("settingSearch").addEventListener("input",()=>{
+  const query=$("settingSearch").value.trim().toLocaleLowerCase("ru");
+  document.querySelectorAll(".setting-tile").forEach(tile=>{
+    const haystack=(tile.dataset.search+" "+tile.textContent).toLocaleLowerCase("ru");
+    tile.classList.toggle("hidden",query!==""&&!haystack.includes(query));
+  });
+});
 let nativeBusy=false;
 function nativeCall(action,serial=""){
   if(nativeBusy){log("Предыдущая операция ещё выполняется.");return}
