@@ -1,5 +1,5 @@
 #![windows_subsystem = "windows"]
-use std::{env, io::{Read,Write}, net::TcpListener, path::PathBuf, process::{Command,Stdio}, time::Duration};
+use std::{env, fs, io::{Read,Write}, net::TcpListener, path::PathBuf, process::{Command,Stdio}, time::Duration};
 const PAGE: &str = include_str!("../web/index.html");
 struct State { adb: Option<PathBuf>, fastboot: Option<PathBuf>, token: String, page: String }
 
@@ -7,13 +7,31 @@ fn main() { let _ = run(); }
 fn run() -> std::io::Result<()> {
     let base = env::current_exe()?.parent().unwrap_or_else(|| std::path::Path::new(".")).to_path_buf();
     let token = random_token();
+    let bundled = extract_bundled_tools(&token);
+    let adb = bundled.as_ref().map(|d| d.0.join("adb.exe")).or_else(|| find_tool(&base,"adb.exe"));
+    let fastboot = bundled.as_ref().map(|d| d.0.join("fastboot.exe")).or_else(|| find_tool(&base,"fastboot.exe"));
     let page = PAGE.replace("__TOKEN__", &token);
     let listener = TcpListener::bind(("127.0.0.1", 0))?;
     let url = format!("http://127.0.0.1:{}/", listener.local_addr()?.port());
     let _ = Command::new("cmd").args(["/C","start","",&url]).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
-    let state = State { adb: find_tool(&base,"adb.exe"), fastboot: find_tool(&base,"fastboot.exe"), token, page };
+    let state = State { adb, fastboot, token, page };
+    let _bundled_lifetime_guard = bundled;
     for incoming in listener.incoming() { if let Ok(stream) = incoming { let _ = handle(stream,&state); } }
     Ok(())
+}
+struct BundledTools(PathBuf);
+impl Drop for BundledTools {
+    fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+}
+fn extract_bundled_tools(token: &str) -> Option<BundledTools> {
+    let dir = env::temp_dir().join(format!("AndroidControl-{}", token));
+    fs::create_dir(&dir).ok()?;
+    let guard = BundledTools(dir.clone());
+    fs::write(dir.join("adb.exe"), include_bytes!("../platform-tools/adb.exe")).ok()?;
+    fs::write(dir.join("fastboot.exe"), include_bytes!("../platform-tools/fastboot.exe")).ok()?;
+    fs::write(dir.join("AdbWinApi.dll"), include_bytes!("../platform-tools/AdbWinApi.dll")).ok()?;
+    fs::write(dir.join("AdbWinUsbApi.dll"), include_bytes!("../platform-tools/AdbWinUsbApi.dll")).ok()?;
+    Some(guard)
 }
 fn find_tool(base:&PathBuf,name:&str)->Option<PathBuf>{
     let p=base.join("platform-tools").join(name); if p.exists(){return Some(p)}
@@ -51,7 +69,7 @@ fn respond(s:&mut std::net::TcpStream,code:u16,ct:&str,body:&str)->std::io::Resu
 fn parse_form(b:&str)->std::collections::HashMap<String,String>{b.split('&').filter_map(|x|{let(k,v)=x.split_once('=')?;Some((decode(k),decode(v)))}).collect()}
 fn decode(s:&str)->String{let b=s.as_bytes();let mut o=Vec::new();let mut i=0;while i<b.len(){if b[i]==b'+'{o.push(b' ');i+=1}else if b[i]==b'%'&&i+2<b.len(){if let Ok(v)=u8::from_str_radix(&s[i+1..i+3],16){o.push(v);i+=3}else{o.push(b[i]);i+=1}}else{o.push(b[i]);i+=1}}String::from_utf8_lossy(&o).to_string()}
 fn esc(s:&str)->String{s.chars().map(|c|match c{'"'=>"\\\"".into(),'\\'=>"\\\\".into(),'\n'=>"\\n".into(),'\r'=>"\\r".into(),'\t'=>"\\t".into(),x if x.is_control()=>" ".into(),x=>x.to_string()}).collect()}
-fn capture(p:&PathBuf,args:&[&str])->Result<String,String>{let x=Command::new(p).args(args).output().map_err(|e|e.to_string())?;let a=String::from_utf8_lossy(&x.stdout);let b=String::from_utf8_lossy(&x.stderr);let all=format!("{}{}",a,if b.is_empty(){String::new()}else{format!("\n{b}")});if x.status.success(){Ok(all.trim().into())}else{Err(if all.trim().is_empty(){format!("Process exit: {}",x.status)}else{all.trim().into()})}}
+fn capture(p:&PathBuf,args:&[&str])->Result<String,String>{let mut cmd=Command::new(p);cmd.args(args);if let Some(dir)=p.parent(){cmd.current_dir(dir);}let x=cmd.output().map_err(|e|e.to_string())?;let a=String::from_utf8_lossy(&x.stdout);let b=String::from_utf8_lossy(&x.stderr);let all=format!("{}{}",a,if b.is_empty(){String::new()}else{format!("\n{b}")});if x.status.success(){Ok(all.trim().into())}else{Err(if all.trim().is_empty(){format!("Process exit: {}",x.status)}else{all.trim().into()})}}
 fn devices(out:&str)->String{let mut v=Vec::new();for l in out.lines().skip(1){let p:Vec<&str>=l.split_whitespace().collect();if p.len()>=2{let m=p.iter().find_map(|x|x.strip_prefix("model:")).unwrap_or("Android");v.push(format!(r#"{{"serial":"{}","state":"{}","model":"{}"}}"#,esc(p[0]),esc(p[1]),esc(m)))}}format!("[{}]",v.join(","))}
 fn status_json(s:&State)->String{let a=s.adb.as_ref().and_then(|p|capture(p,&["devices","-l"]).ok()).unwrap_or_default();let f=s.fastboot.as_ref().and_then(|p|capture(p,&["devices"]).ok()).unwrap_or_default();format!(r#"{{"adbFound":{},"fastbootFound":{},"devices":{},"fastbootDevices":"{}"}}"#,s.adb.is_some(),s.fastboot.is_some(),devices(&a),esc(&f))}
 fn valid_serial(s:&str)->bool{!s.is_empty()&&s.len()<=128&&s.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'.'||b==b'_'||b==b':'||b==b'-')}
