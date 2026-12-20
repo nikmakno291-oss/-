@@ -462,6 +462,57 @@ fn adb(state: &State, serial: &str, args: &[&str]) -> Result<String, String> {
     capture(path, &command_args)
 }
 
+fn setting_intent(action: &str) -> Option<&'static str> {
+    Some(match action {
+        "open_home" => "android.settings.SETTINGS",
+        "open_network" => "android.settings.WIRELESS_SETTINGS",
+        "open_wifi" => "android.settings.WIFI_SETTINGS",
+        "open_bluetooth" => "android.settings.BLUETOOTH_SETTINGS",
+        "open_nfc" => "android.settings.NFC_SETTINGS",
+        "open_data" => "android.settings.DATA_USAGE_SETTINGS",
+        "open_hotspot" => "android.settings.TETHER_SETTINGS",
+        "open_display" => "android.settings.DISPLAY_SETTINGS",
+        "open_sound" => "android.settings.SOUND_SETTINGS",
+        "open_storage" => "android.settings.INTERNAL_STORAGE_SETTINGS",
+        "open_battery" => "android.settings.BATTERY_SAVER_SETTINGS",
+        "open_apps" => "android.settings.APPLICATION_SETTINGS",
+        "open_all_apps" => "android.settings.MANAGE_ALL_APPLICATIONS_SETTINGS",
+        "open_default_apps" => "android.settings.MANAGE_DEFAULT_APPS_SETTINGS",
+        "open_notifications" => "android.settings.NOTIFICATION_SETTINGS",
+        "open_notification_history" => "android.settings.NOTIFICATION_HISTORY",
+        "open_usage_access" => "android.settings.USAGE_ACCESS_SETTINGS",
+        "open_battery_optimization" => "android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS",
+        "open_accessibility" => "android.settings.ACCESSIBILITY_SETTINGS",
+        "open_location" => "android.settings.LOCATION_SOURCE_SETTINGS",
+        "open_privacy" => "android.settings.PRIVACY_SETTINGS",
+        "open_security" => "android.settings.SECURITY_SETTINGS",
+        "open_device_info" => "android.settings.DEVICE_INFO_SETTINGS",
+        "open_date_time" => "android.settings.DATE_SETTINGS",
+        "open_language" => "android.settings.LOCALE_SETTINGS",
+        "open_accounts" => "android.settings.SYNC_SETTINGS",
+        "open_developer" => "android.settings.APPLICATION_DEVELOPMENT_SETTINGS",
+        "open_vpn" => "android.settings.VPN_SETTINGS",
+        "open_cast" => "android.settings.CAST_SETTINGS",
+        "open_print" => "android.settings.ACTION_PRINT_SETTINGS",
+        "open_keyboard" => "android.settings.INPUT_METHOD_SETTINGS",
+        "open_text_to_speech" => "android.settings.TTS_SETTINGS",
+        _ => return None,
+    })
+}
+
+fn open_settings(state: &State, serial: &str, action: &str) -> Result<String, String> {
+    let intent = setting_intent(action)
+        .ok_or_else(|| "Неизвестный раздел настроек.".to_string())?;
+    adb(state, serial, &["shell", "am", "start", "-a", intent])
+        .map(|output| {
+            if output.is_empty() {
+                format!("Открытие раздела {intent} запрошено.")
+            } else {
+                output
+            }
+        })
+}
+
 fn err(message: &str) -> Value {
     json!({"ok": false, "error": message})
 }
@@ -540,42 +591,9 @@ fn run_action(state: &State, action: &str, serial: &str) -> Value {
             serial,
             &["shell", "settings", "put", "global", "stay_on_while_plugged_in", "0"],
         ),
-        "open_wifi" => adb(
-            state,
-            serial,
-            &["shell", "am", "start", "-a", "android.settings.WIFI_SETTINGS"],
-        ),
-        "open_bluetooth" => adb(
-            state,
-            serial,
-            &["shell", "am", "start", "-a", "android.settings.BLUETOOTH_SETTINGS"],
-        ),
-        "open_nfc" => adb(
-            state,
-            serial,
-            &["shell", "am", "start", "-a", "android.settings.NFC_SETTINGS"],
-        ),
-        "open_developer" => adb(
-            state,
-            serial,
-            &[
-                "shell",
-                "am",
-                "start",
-                "-a",
-                "android.settings.APPLICATION_DEVELOPMENT_SETTINGS",
-            ],
-        ),
-        "open_security" => adb(
-            state,
-            serial,
-            &["shell", "am", "start", "-a", "android.settings.SECURITY_SETTINGS"],
-        ),
-        "open_apps" => adb(
-            state,
-            serial,
-            &["shell", "am", "start", "-a", "android.settings.APPLICATION_SETTINGS"],
-        ),
+        setting_action if setting_intent(setting_action).is_some() => {
+            open_settings(state, serial, setting_action)
+        },
         "recovery" => adb(state, serial, &["reboot", "recovery"])
             .map(|_| "Перезагрузка в Recovery запрошена. Сброс данных не выполнялся.".into()),
         "bootloader" => adb(state, serial, &["reboot", "bootloader"])
