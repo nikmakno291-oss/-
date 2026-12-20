@@ -677,55 +677,144 @@ impl eframe::App for NativeApp {
         }
 
         let mut action = None;
+        ui.spacing_mut().item_spacing = egui::vec2(10.0, 10.0);
+
         ui.vertical(|ui| {
-            ui.horizontal_centered(|ui| {
-                ui.heading("ANDROID CONTROL");
-                ui.label(format!("v{}", APP_VERSION.trim()));
-                ui.label("NATIVE DESKTOP APP  /  RECOVERY LAB");
-                ui.separator();
-                ui.label(if self.busy {
-                    "ВЫПОЛНЯЕТСЯ…"
-                } else {
-                    self.connection_text.as_str()
+            // Compact application header.
+            ui.group(|ui| {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.heading(egui::RichText::new("AndroidControl").size(23.0).strong());
+                        ui.label(
+                            egui::RichText::new("ANDROID DEVICE SERVICE DESK")
+                                .size(10.0)
+                                .color(egui::Color32::from_rgb(113, 163, 153)),
+                        );
+                    });
+
+                    ui.with_layout(
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            if ui
+                                .add_enabled(!self.busy, egui::Button::new("⟳  Сканировать USB"))
+                                .clicked()
+                            {
+                                self.start_scan(&ctx);
+                            }
+
+                            let status_color = if self.busy {
+                                egui::Color32::from_rgb(238, 190, 92)
+                            } else if self.connection_text == "ADB ПОДКЛЮЧЁН" {
+                                egui::Color32::from_rgb(91, 220, 160)
+                            } else {
+                                egui::Color32::from_rgb(150, 164, 170)
+                            };
+                            ui.label(egui::RichText::new(
+                                if self.busy { "●  ВЫПОЛНЯЕТСЯ" } else { self.connection_text.as_str() }
+                            ).strong().color(status_color));
+                        },
+                    );
                 });
-                if ui
-                    .add_enabled(!self.busy, egui::Button::new("Сканировать USB"))
-                    .clicked()
-                {
-                    self.start_scan(&ctx);
-                }
             });
-            ui.separator();
 
             let content_height = ui.available_height();
             ui.horizontal(|ui| {
+                // Sidebar navigation.
                 ui.allocate_ui_with_layout(
-                    egui::vec2(208.0, content_height),
+                    egui::vec2(226.0, content_height),
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
-                        ui.add_space(10.0);
-                        ui.strong("РАЗДЕЛЫ");
-                        ui.add_space(8.0);
+                        ui.group(|ui| {
+                            ui.set_min_width(204.0);
+                            ui.add_space(4.0);
+                            ui.label(
+                                egui::RichText::new("РАБОЧЕЕ ПРОСТРАНСТВО")
+                                    .size(10.0)
+                                    .strong()
+                                    .color(egui::Color32::from_rgb(113, 163, 153)),
+                            );
+                            ui.add_space(8.0);
 
-                        for (page, label) in [
-                            (Page::Overview, "Обзор"),
-                            (Page::PhoneSettings, "Настройки телефона"),
-                            (Page::Diagnostics, "Диагностика"),
-                            (Page::Recovery, "Восстановление"),
-                            (Page::Logs, "Журнал"),
-                        ] {
-                            if ui.selectable_label(self.page == page, label).clicked() {
-                                self.page = page;
+                            let nav_items = [
+                                (Page::Overview, "▦", "Обзор", "Состояние и быстрые действия"),
+                                (Page::PhoneSettings, "☷", "Настройки телефона", "Разделы Android и поиск"),
+                                (Page::Diagnostics, "⌕", "Диагностика", "Сведения и аудит защиты"),
+                                (Page::Recovery, "↻", "Восстановление", "Recovery и bootloader"),
+                                (Page::Logs, "≡", "Журнал", "История операций"),
+                            ];
+
+                            for (page, symbol, label, hint) in nav_items {
+                                let selected = self.page == page;
+                                let fill = if selected {
+                                    egui::Color32::from_rgb(23, 58, 52)
+                                } else {
+                                    egui::Color32::from_rgb(12, 24, 25)
+                                };
+                                let stroke = if selected {
+                                    egui::Stroke::new(
+                                        1.0,
+                                        egui::Color32::from_rgb(54, 139, 111),
+                                    )
+                                } else {
+                                    egui::Stroke::new(
+                                        1.0,
+                                        egui::Color32::from_rgb(25, 45, 45),
+                                    )
+                                };
+
+                                let response = ui.add_sized(
+                                    [ui.available_width(), 48.0],
+                                    egui::Button::new(
+                                        egui::RichText::new(format!("{symbol}   {label}"))
+                                            .size(13.0)
+                                            .strong()
+                                            .color(if selected {
+                                                egui::Color32::from_rgb(144, 245, 196)
+                                            } else {
+                                                egui::Color32::from_rgb(218, 229, 227)
+                                            }),
+                                    )
+                                    .fill(fill)
+                                    .stroke(stroke),
+                                );
+                                if response.clicked() {
+                                    self.page = page;
+                                }
+                                ui.label(
+                                    egui::RichText::new(hint)
+                                        .size(9.5)
+                                        .color(egui::Color32::from_rgb(122, 143, 143)),
+                                );
+                                ui.add_space(4.0);
                             }
-                        }
 
-                        ui.with_layout(
-                            egui::Layout::bottom_up(egui::Align::Min),
-                            |ui| {
-                                ui.label(format!("AndroidControl v{}", APP_VERSION.trim()));
-                                ui.label("Нативное приложение Windows");
-                            },
-                        );
+                            ui.add_space(8.0);
+                            ui.separator();
+                            ui.label(
+                                egui::RichText::new("ПОДКЛЮЧЕНИЕ")
+                                    .size(10.0)
+                                    .strong()
+                                    .color(egui::Color32::from_rgb(113, 163, 153)),
+                            );
+                            ui.label(if self.adb_found { "●  ADB готов" } else { "○  ADB недоступен" });
+                            ui.label(if self.fastboot_found { "●  Fastboot готов" } else { "○  Fastboot недоступен" });
+
+                            ui.with_layout(
+                                egui::Layout::bottom_up(egui::Align::Min),
+                                |ui| {
+                                    ui.label(
+                                        egui::RichText::new("Нативное приложение Windows")
+                                            .size(9.0)
+                                            .color(egui::Color32::from_rgb(100, 122, 122)),
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(format!("Версия {}", APP_VERSION.trim()))
+                                            .size(9.0)
+                                            .color(egui::Color32::from_rgb(100, 122, 122)),
+                                    );
+                                },
+                            );
+                        });
                     },
                 );
 
@@ -736,6 +825,23 @@ impl eframe::App for NativeApp {
                     main_size,
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
+                        let (section_title, section_hint) = match self.page {
+                            Page::Overview => ("Обзор устройства", "Подключение, информация и быстрые переключатели"),
+                            Page::PhoneSettings => ("Настройки телефона", "Системные разделы Android и каталог параметров"),
+                            Page::Diagnostics => ("Диагностика", "Проверка устройства и состояния безопасности"),
+                            Page::Recovery => ("Восстановление", "Штатные режимы обслуживания устройства"),
+                            Page::Logs => ("Журнал операций", "История действий и результаты команд"),
+                        };
+
+                        ui.group(|ui| {
+                            ui.heading(egui::RichText::new(section_title).size(19.0).strong());
+                            ui.label(
+                                egui::RichText::new(section_hint)
+                                    .size(10.0)
+                                    .color(egui::Color32::from_rgb(132, 157, 154)),
+                            );
+                        });
+
                         egui::ScrollArea::vertical()
                             .auto_shrink([false, false])
                             .show(ui, |ui| {
