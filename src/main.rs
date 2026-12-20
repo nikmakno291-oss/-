@@ -762,8 +762,9 @@ impl eframe::App for NativeApp {
                                     )
                                 };
 
+                                let nav_width = ui.available_width();
                                 let response = ui.add_sized(
-                                    [ui.available_width(), 48.0],
+                                    [nav_width, 48.0],
                                     egui::Button::new(
                                         egui::RichText::new(format!("{symbol}   {label}"))
                                             .size(13.0)
