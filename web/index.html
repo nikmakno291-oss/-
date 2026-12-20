@@ -233,8 +233,8 @@ window.__nativeResult=function(d){
   }
   if(d.ok){
     const message=d.message||"";
-    if(message.startsWith("SETTINGS_CATALOG\\n")){
-      const catalog=message.slice("SETTINGS_CATALOG\\n".length);
+    if(message.startsWith("SETTINGS_CATALOG\n")){
+      const catalog=message.slice("SETTINGS_CATALOG\n".length);
       const output=$("catalogOutput");
       output.dataset.catalogText=catalog;
       output.textContent=catalog;
