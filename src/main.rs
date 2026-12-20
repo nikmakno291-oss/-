@@ -586,9 +586,9 @@ fn run_action(state: &State, action: &str, serial: &str) -> Value {
             keys.sort_unstable();
             keys.dedup();
             Ok(format!(
-                "SETTINGS_CATALOG\\nНайдено параметров: {}\\n\\n{}",
+                "SETTINGS_CATALOG\nНайдено параметров: {}\n\n{}",
                 keys.len(),
-                keys.join("\\n")
+                keys.join("\n")
             ))
         })(),
         "apps" => adb(state, serial, &["shell", "pm", "list", "packages", "-3"]),
