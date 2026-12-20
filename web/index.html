@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Android Control // Recovery Lab</title>
+<style>
+:root{color-scheme:dark;--bg:#070b0d;--panel:#0d1518;--line:#1d3437;--text:#d9eeea;--muted:#77918d;--green:#51f2a4;--cyan:#54d9ed;--red:#ff6677;--amber:#f1c66d}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 75% 0%,#10292a 0%,#070b0d 52%);color:var(--text);font:14px "Segoe UI",Arial,sans-serif;min-height:100vh}
+header{height:74px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 25px;background:#081114dd;position:sticky;top:0;z-index:5;backdrop-filter:blur(12px)}
+.brand{display:flex;align-items:center;gap:12px;font-weight:800;letter-spacing:2px}.logo{width:34px;height:34px;border:1px solid var(--green);display:grid;place-items:center;color:var(--green);box-shadow:0 0 18px #51f2a433}
+.brand small{display:block;color:var(--muted);font-size:10px;letter-spacing:2px;font-weight:500;margin-top:3px}
+#conn{font-size:12px;color:var(--amber);border:1px solid var(--line);padding:8px 11px;border-radius:4px}
+.layout{display:grid;grid-template-columns:205px minmax(0,1fr);max-width:1450px;margin:auto;min-height:calc(100vh - 74px)}
+aside{border-right:1px solid var(--line);padding:22px 12px}.nav{width:100%;border:1px solid transparent;background:transparent;color:var(--muted);padding:12px 13px;text-align:left;border-radius:5px;margin:3px 0;cursor:pointer;font:inherit}.nav:hover,.nav.active{color:var(--green);background:#10201f;border-color:#1d4540}
+main{padding:25px;min-width:0}.topline{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap;margin-bottom:20px}h1{font-size:22px;margin:0 0 6px;letter-spacing:.5px}p.sub{color:var(--muted);margin:0}.row{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+select{background:#091214;color:var(--text);border:1px solid var(--line);border-radius:4px;padding:10px 12px;min-width:140px}
+button{background:#10211f;color:var(--green);border:1px solid #265149;border-radius:4px;padding:10px 13px;cursor:pointer;font-weight:650}button:hover{background:#17332e;border-color:var(--green)}button.secondary{color:var(--cyan);border-color:#22505a;background:#0d1b20}button.danger{color:var(--red);border-color:#65333b;background:#211116}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}.card{background:linear-gradient(145deg,#101b1e,#0b1215);border:1px solid var(--line);border-radius:7px;padding:16px;min-width:0}.card h3{margin:0 0 8px;font-size:14px;color:var(--cyan)}.card p{color:var(--muted);font-size:12px;line-height:1.55;margin:0 0 13px}
+.panel{background:#0b1417;border:1px solid var(--line);border-radius:7px;padding:17px;margin-top:14px}.panel h2{font-size:14px;letter-spacing:1px;color:var(--green);margin:0 0 13px}.hidden{display:none!important}
+.status{padding:12px;border:1px solid var(--line);border-left:3px solid var(--cyan);background:#0b171a;color:var(--muted);border-radius:4px;margin-bottom:14px}
+.output{white-space:pre-wrap;overflow:auto;max-height:430px;background:#05090b;border:1px solid #1a2c2e;padding:13px;border-radius:4px;color:#a8e9c9;font:12px/1.6 Consolas,monospace}
+.kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.kv div{background:#0b1113;border:1px solid var(--line);padding:12px;border-radius:4px}.kv b{display:block;color:var(--muted);font-size:10px;letter-spacing:1px;margin-bottom:6px}.kv span{overflow-wrap:anywhere}
+.audit{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.check{padding:12px;border:1px solid var(--line);border-radius:4px;background:#0b1113}.check b{display:block;margin-bottom:5px}.ok{color:var(--green)}.warn{color:var(--amber)}.bad{color:var(--red)}
+.hint{color:var(--muted);font-size:11px;line-height:1.5}a{color:var(--cyan);text-decoration:none}a:hover{text-decoration:underline}
+footer{padding:15px 25px;color:#526b68;border-top:1px solid var(--line);font-size:11px}
+@media(max-width:850px){.layout{grid-template-columns:1fr}aside{border-right:0;border-bottom:1px solid var(--line);padding:8px;display:flex;overflow:auto}.nav{white-space:nowrap;width:auto}main{padding:16px}.grid{grid-template-columns:1fr 1fr}}
+@media(max-width:560px){.grid,.kv,.audit{grid-template-columns:1fr}header{padding:0 14px}main{padding:12px}}
+</style></head>
+<body>
+<header><div class="brand"><div class="logo">AC</div><div>ANDROID CONTROL<small>RECOVERY LAB // LOCAL MODE</small></div></div><div id="conn">● НЕ ПРОВЕРЕНО</div></header>
+<div class="layout"><aside>
+<button class="nav active" data-tab="home">⌂ Обзор</button><button class="nav" data-tab="audit">⌘ Диагностика</button><button class="nav" data-tab="recovery">⚕ Восстановление</button><button class="nav" data-tab="logs">▤ Журнал</button>
+</aside><main>
+<section id="home">
+<div class="topline"><div><h1>Панель устройства</h1><p class="sub">Определяем доступный уровень подключения.</p></div><button class="secondary" onclick="refresh()">⟳ Сканировать USB</button></div>
+<div class="status" id="status">Ищу ADB и Fastboot…</div>
+<div class="kv"><div><b>ADB / USB DEBUG</b><span id="adbState">Проверка…</span></div><div><b>FASTBOOT</b><span id="fastState">Проверка…</span></div></div>
+<div class="panel"><h2>ADB-УСТРОЙСТВО</h2><div class="row"><select id="device"><option value="">Устройство не выбрано</option></select><button onclick="refresh()">Обновить</button></div><p class="hint" style="margin-top:10px">Статус device означает, что ADB авторизован. unauthorized означает, что нужно разблокировать телефон и подтвердить RSA-запрос на нём.</p></div>
+<div class="grid" style="margin-top:14px">
+<div class="card"><h3>Сведения об устройстве</h3><p>Модель, производитель, версия Android и API level.</p><button onclick="run('device_info')">Собрать сведения</button></div>
+<div class="card"><h3>Аудит защиты</h3><p>Только чтение: Verified Boot, блокировка загрузчика и шифрование.</p><button onclick="run('security_audit')">Проверить защиту</button></div>
+<div class="card"><h3>Установленные приложения</h3><p>Показать сторонние пакеты, установленные пользователем.</p><button onclick="run('apps')">Список приложений</button></div>
+</div></section>
+<section id="audit" class="hidden">
+<div class="topline"><div><h1>Диагностика и аудит</h1><p class="sub">Техническая информация о собственном устройстве.</p></div></div>
+<div class="grid">
+<div class="card"><h3>Состояние Android</h3><p>Сбор модели, версии ОС, API и производителя.</p><button onclick="run('device_info')">Запустить</button></div>
+<div class="card"><h3>Проверка Verified Boot</h3><p>Чтение системных свойств без изменения настроек безопасности.</p><button onclick="run('security_audit')">Запустить</button></div>
+<div class="card"><h3>Список сторонних APK</h3><p>Показать package names приложений пользователя.</p><button onclick="run('apps')">Запустить</button></div>
+<div class="card"><h3>Fastboot audit</h3><p>Прочитать product и unlocked status, если телефон уже находится в Fastboot.</p><button onclick="run('fastboot_audit')">Проверить Fastboot</button></div>
+</div>
+<div class="panel"><h2>Границы доступа</h2><div class="audit">
+<div class="check"><b class="ok">ADB: read-only audit</b><span class="hint">Чтение разрешённых системных свойств и списка приложений.</span></div>
+<div class="check"><b class="ok">Fastboot: getvar</b><span class="hint">Только чтение сведений о продукте и статусе загрузчика.</span></div>
+<div class="check"><b class="warn">Не авторизован</b><span class="hint">Нужно подтвердить USB debugging на разблокированном телефоне.</span></div>
+<div class="check"><b class="bad">Не выполняется</b><span class="hint">Нет обхода PIN, FRP, аккаунтов, стирания, unlock, flash или erase.</span></div>
+</div></div></section>
+<section id="recovery" class="hidden">
+<div class="topline"><div><h1>Восстановление доступа</h1><p class="sub">Для устройства, пароль от которого забыт.</p></div></div>
+<div class="status"><b>Важно:</b> если USB-отладка не была включена заранее и ПК не был авторизован, ADB не сможет управлять заблокированным телефоном. На современных Android восстановление без знания PIN часто требует сброса устройства, а это удаляет локальные данные. После сброса может сработать FRP — потребуется Google-аккаунт, который ранее был добавлен на устройство.</div>
+<div class="grid">
+<div class="card"><h3>Google Account Recovery</h3><p>Восстановление доступа к Google-аккаунту, который использовался на устройстве.</p><a href="https://accounts.google.com/signin/recovery" target="_blank" rel="noreferrer">Открыть восстановление ↗</a></div>
+<div class="card"><h3>Google Find Hub</h3><p>Найти собственное устройство и просмотреть доступные официальные действия.</p><a href="https://www.google.com/android/find/" target="_blank" rel="noreferrer">Открыть Find Hub ↗</a></div>
+<div class="card"><h3>Android Help</h3><p>Официальная справка Google по блокировке, сбросу и восстановлению.</p><a href="https://support.google.com/android/" target="_blank" rel="noreferrer">Открыть справку ↗</a></div>
+</div>
+<div class="panel"><h2>Режимы обслуживания</h2><p class="hint">Эти кнопки только перезагружают авторизованное устройство в служебный режим. Они не снимают пароль и не стирают данные.</p>
+<div class="row"><button class="secondary" onclick="if(confirm('Перезагрузить телефон в Android Recovery? Не выбирайте factory reset, если не согласны потерять данные.'))run('recovery')">Перезагрузить в Recovery</button><button class="secondary" onclick="if(confirm('Перезагрузить телефон в Bootloader/Fastboot?'))run('bootloader')">Перезагрузить в Bootloader</button></div></div>
+<div class="panel"><h2>Чего программа не обещает</h2><p class="hint">Она не расшифровывает данные, не показывает забытый экранный PIN, не отключает FRP и не обходит аккаунт производителя. Не вводите пароль Google или PIN блокировки в эту программу.</p></div>
+</section>
+<section id="logs" class="hidden">
+<div class="topline"><div><h1>Журнал операций</h1><p class="sub">Команды, ответы ADB и сообщения об ошибках.</p></div><button class="secondary" onclick="$('output').textContent='Журнал очищен.'">Очистить</button></div>
+<div class="output" id="output">[SYSTEM] Recovery Lab запущен.
+[SYSTEM] Запросы выполняются только на localhost.
+[SYSTEM] Команды обхода блокировки не предусмотрены.</div>
+</section>
+</main></div>
+<footer>ANDROID CONTROL · local-only interface · diagnostics do not modify security state</footer>
+<script>
+const TOKEN="__TOKEN__";
+const $=id=>document.getElementById(id);
+function log(s){$("output").textContent+="\n["+new Date().toLocaleTimeString()+"] "+s;$("output").scrollTop=$("output").scrollHeight}
+document.querySelectorAll(".nav").forEach(b=>b.addEventListener("click",()=>{document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x===b));["home","audit","recovery","logs"].forEach(x=>$(x).classList.toggle("hidden",x!==b.dataset.tab))}));
+async function api(url,body){const opts={headers:{"X-Android-Control-Token":TOKEN}};if(body){opts.method="POST";opts.headers["Content-Type"]="application/x-www-form-urlencoded";opts.body=new URLSearchParams(body)}const r=await fetch(url,opts);if(!r.ok)throw Error("Local server: HTTP "+r.status);return r.json()}
+async function refresh(){ $("status").textContent="Сканирую ADB и Fastboot…";try{const d=await api("/api/status");$("adbState").textContent=d.adbFound?"adb.exe найден":"adb.exe не найден";$("fastState").textContent=d.fastbootFound?"fastboot.exe найден":"fastboot.exe не найден";const select=$("device");select.innerHTML="";d.devices.forEach(x=>{const o=document.createElement("option");o.value=x.serial;o.textContent=x.serial+" · "+x.model+" · "+x.state;select.append(o)});const authorized=d.devices.filter(x=>x.state==="device").length;const unauthorized=d.devices.filter(x=>x.state==="unauthorized").length;$("conn").textContent=authorized?"● ADB ПОДКЛЮЧЁН":unauthorized?"● НУЖНО ПОДТВЕРЖДЕНИЕ":"● НЕТ ПОДКЛЮЧЕНИЯ";$("conn").style.color=authorized?"var(--green)":unauthorized?"var(--amber)":"var(--red)";$("status").textContent=authorized?"Авторизованных устройств: "+authorized+". Можно запускать диагностику.":unauthorized?"Телефон обнаружен, но ADB не авторизован. Разблокируйте устройство и подтвердите запрос USB debugging.":d.fastbootDevices.trim()?"Устройство обнаружено в Fastboot. Перейдите в раздел «Диагностика».":"Телефон пока не обнаружен. Подключите USB-кабель и включите USB debugging, если телефон доступен.";log("Сканирование завершено: ADB "+d.devices.length+" устройство(а).")}catch(e){$("status").textContent=e.message;log("Ошибка сканирования: "+e.message)}}
+async function run(action){const serial=$("device").value;if(!serial&&action!=="fastboot_audit"){alert("Нет авторизованного ADB-устройства. Сначала подключите телефон.");return}log("Запуск "+action);try{const d=await api("/api/run",{action,serial});if(d.ok){log(d.message);alert(d.message.length>900?d.message.slice(0,900)+"…":d.message)}else{log("ОШИБКА: "+d.error);alert(d.error)}}catch(e){log("Ошибка: "+e.message);alert(e.message)}}
+refresh();
+</script></body></html>
