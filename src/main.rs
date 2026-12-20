@@ -68,8 +68,18 @@ fn run_action(s:&State,a:&str,serial:&str)->String{
         "recovery"=>adb(s,serial,&["reboot","recovery"]).map(|_|"Перезагрузка в Recovery запрошена. Сброс данных не выполнялся.".into()),
         "bootloader"=>adb(s,serial,&["reboot","bootloader"]).map(|_|"Перезагрузка в Bootloader запрошена. Unlock/flash/erase не выполнялись.".into()),
         "fastboot_audit"=>{
-            let p=s.fastboot.as_ref().ok_or("fastboot.exe не найден.");
-            p.and_then(|p|{let ds=capture(p,&["devices"]).unwrap_or_default();if ds.trim().is_empty(){return Err("Fastboot-устройство не обнаружено. Перейдите в bootloader и повторите.".into())}let prod=capture(p,&["getvar","product"]).unwrap_or_default();let unlocked=capture(p,&["getvar","unlocked"]).unwrap_or_default();Ok(format!("Fastboot devices:\n{ds}\n\nProduct:\n{prod}\n\nUnlocked:\n{unlocked}\n\nТолько чтение."))})
+            match s.fastboot.as_ref() {
+                None => Err("fastboot.exe не найден.".into()),
+                Some(p) => {
+                    let ds=capture(p,&["devices"]).unwrap_or_default();
+                    if ds.trim().is_empty() { Err("Fastboot-устройство не обнаружено. Перейдите в bootloader и повторите.".into()) }
+                    else {
+                        let prod=capture(p,&["getvar","product"]).unwrap_or_default();
+                        let unlocked=capture(p,&["getvar","unlocked"]).unwrap_or_default();
+                        Ok(format!("Fastboot devices:\n{ds}\n\nProduct:\n{prod}\n\nUnlocked:\n{unlocked}\n\nТолько чтение."))
+                    }
+                }
+            }
         },
         _=>Err("Доступны только встроенные диагностические команды.".into())
     };
