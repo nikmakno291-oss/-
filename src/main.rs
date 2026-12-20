@@ -27,17 +27,19 @@ const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_OUTPUT_PER_STREAM: usize = 1024 * 1024;
 const MAX_IPC_MESSAGE: usize = 4096;
 
+struct TempDirectory(PathBuf);
+
+impl Drop for TempDirectory {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 struct State {
     adb: Option<PathBuf>,
     fastboot: Option<PathBuf>,
-    _temp_dir: PathBuf,
+    _temp_dir: TempDirectory,
     busy: AtomicBool,
-}
-
-impl Drop for State {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self._temp_dir);
-    }
 }
 
 #[derive(Debug)]
@@ -66,6 +68,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     // create_dir is intentional: never reuse an existing directory.
     fs::create_dir(&temp_dir)?;
+    let temp_cleanup = TempDirectory(temp_dir.clone());
     write_embedded(&temp_dir.join("adb.exe"), include_bytes!("../platform-tools/adb.exe"))?;
     write_embedded(
         &temp_dir.join("fastboot.exe"),
@@ -83,7 +86,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let state = Arc::new(State {
         adb: Some(temp_dir.join("adb.exe")),
         fastboot: Some(temp_dir.join("fastboot.exe")),
-        _temp_dir: temp_dir,
+        _temp_dir: temp_cleanup,
         busy: AtomicBool::new(false),
     });
 
