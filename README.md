@@ -1,45 +1,40 @@
 # Android Control
 
-Проект содержит две версии Windows-инструмента:
-- android_control.py — старая панель ADB на Tkinter;
-- HTML + Rust Recovery Lab — локальная HTML-панель диагностики и восстановления.
+Single-file Windows program with an embedded HTML interface and Rust backend.
 
-## HTML + Rust Recovery Lab
-Новый интерфейс запускается в браузере на локальном адресе 127.0.0.1 и общается с Rust backend. Интерфейс не транслирует экран телефона.
+## Download
+Open the latest successful run of **Build Android Control Standalone EXE** under GitHub Actions and download the artifact **AndroidControl-Standalone-EXE**. It contains one file: AndroidControl.exe.
 
-Возможности:
-- обнаружение ADB- и Fastboot-устройств;
-- модель, производитель, версия Android и API level;
-- read-only аудит Verified Boot, блокировки загрузчика и шифрования;
-- список установленных сторонних приложений;
-- перезагрузка уже авторизованного телефона в Recovery или Bootloader;
-- ссылки на официальное восстановление Google Account и Android Help;
-- журнал ответов и ошибок.
+The executable embeds the local HTML dashboard, ADB, Fastboot and required Windows ADB DLLs. It extracts the tools into a temporary per-session directory while running; no platform-tools folder or ZIP is required next to the executable.
 
-Поддерживаются устройства разных производителей, если доступны соответствующие Android Platform Tools и драйверы. Конкретные диагностические свойства зависят от прошивки.
+## Features
+- ADB and Fastboot device detection.
+- Device model, manufacturer, Android version and API level.
+- Read-only diagnostics for Verified Boot, bootloader state and encryption properties.
+- List third-party installed Android packages.
+- Reboot an already-authorized device to Recovery or Bootloader (no wipe, unlock, flash or erase command).
+- Official recovery links for Google Account and Android Help.
+- Localhost-only HTML interface and operation log.
 
-## Восстановление забытого пароля
-Если USB debugging не было включено заранее и компьютер не был авторизован на телефоне, ADB не сможет управлять заблокированным устройством. Владелец должен использовать официальный способ восстановления своего производителя или Google.
+Supports Android devices from different manufacturers where the relevant Android Platform Tools and USB drivers work. Diagnostic properties vary by firmware.
 
-Программа не показывает, не угадывает и не сбрасывает экранный PIN, не отключает FRP или OEM account protection, не расшифровывает данные и не содержит команд unlock, flash, erase или factory reset. Обычный сброс до заводских настроек удаляет локальные данные и может всё равно потребовать Google-аккаунт, который ранее был синхронизирован с телефоном.
+## Forgotten screen lock
+If USB debugging was not enabled in advance and this computer was not authorized, ADB cannot control a locked device. Use the official recovery process from the device manufacturer or Google.
 
-Не вводите PIN или пароль Google в программу.
+The program does not reveal, guess, reset or bypass a screen PIN, FRP, OEM account protection or bootloader protection. It does not decrypt user data and contains no unlock, flash, erase or factory-reset command. A factory reset deletes local data and may still require the Google account previously synced to the phone.
 
-## Подключение для диагностики
-1. Включите «Для разработчиков» и USB debugging на разблокированном телефоне.
-2. Подключите USB-кабель для передачи данных.
-3. Подтвердите RSA-запрос «Разрешить отладку по USB».
-4. Откройте AndroidControl.exe и нажмите «Сканировать USB».
+Never enter your screen PIN or Google password into this program.
 
-Для Fastboot диагностики переведите свой телефон в Bootloader штатным способом и нажмите Fastboot audit.
+## Connect for diagnostics
+1. Unlock the phone and enable Developer options and USB debugging.
+2. Connect a data-capable USB cable.
+3. Approve the RSA prompt allowing USB debugging.
+4. Launch AndroidControl.exe and press Scan USB.
 
-## Сборка HTML + Rust на Windows
-Установите stable Rust, затем выполните:
-    cargo build --release
+For Fastboot diagnostics, enter the device bootloader using its official key combination, then run Fastboot audit.
 
-GitHub Actions автоматически скачивает Android SDK Platform Tools, собирает Rust-приложение и публикует ZIP AndroidControl-Windows.zip с AndroidControl.exe и папкой platform-tools.
+## Build
+Install stable Rust, then run cargo build --release. The GitHub Actions workflow downloads the Android SDK Platform Tools and embeds the Windows executables and ADB DLLs into one standalone EXE.
 
-Готовую сборку ищите во вкладке Actions в артефакте AndroidControl-HTML-Rust-Windows.
-
-## Безопасность
-Rust backend слушает только 127.0.0.1 и использует случайный токен сессии. Сервер не предназначен для публикации в локальную сеть или Интернет. Backend принимает только встроенный список диагностических команд и команд перезагрузки в служебные режимы; произвольная командная строка не поддерживается.
+## Security
+The Rust backend listens only on 127.0.0.1 and uses an unpredictable per-session token. It is not designed to be exposed to a LAN or the Internet. Only built-in diagnostic actions and service-mode reboot commands are accepted; arbitrary shell commands are not supported.
