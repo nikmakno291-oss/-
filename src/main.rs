@@ -3,6 +3,7 @@ use std::{
     env, fs,
     fs::OpenOptions,
     io::{Read, Write},
+    net::TcpListener,
     path::PathBuf,
     process::{Command, Stdio},
     sync::{
@@ -20,17 +21,57 @@ const APP_VERSION: &str = include_str!("../VERSION.txt");
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_OUTPUT_PER_STREAM: usize = 1024 * 1024;
 
-struct TempDirectory(PathBuf);
+struct TempDirectory {
+    path: PathBuf,
+    adb: PathBuf,
+    adb_server_port: u16,
+}
 
 impl Drop for TempDirectory {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        // Stop only this application's private ADB server, never the user's
+        // shared ADB server on the default port.
+        if self.adb.exists() {
+            if let Ok(mut child) = Command::new(&self.adb)
+                .args(["kill-server"])
+                .env("ADB_SERVER_PORT", self.adb_server_port.to_string())
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+            {
+                let started = Instant::now();
+                loop {
+                    match child.try_wait() {
+                        Ok(Some(_)) => break,
+                        Ok(None) if started.elapsed() < Duration::from_secs(3) => {
+                            thread::sleep(Duration::from_millis(50));
+                        }
+                        _ => {
+                            let _ = child.kill();
+                            let _ = child.wait();
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Windows may release adb.exe shortly after kill-server.
+        for _ in 0..10 {
+            match fs::remove_dir_all(&self.path) {
+                Ok(()) => break,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
+                Err(_) => thread::sleep(Duration::from_millis(100)),
+            }
+        }
     }
 }
 
 struct State {
     adb: Option<PathBuf>,
     fastboot: Option<PathBuf>,
+    adb_server_port: u16,
     _temp_dir: TempDirectory,
 }
 
@@ -324,7 +365,19 @@ impl NativeApp {
             self.selected_serial.clear();
         }
 
-        let authorized = self.devices.iter().filter(|device| device.state == "device").count();
+        let authorized_serials = self.devices
+            .iter()
+            .filter(|device| device.state == "device")
+            .map(|device| device.serial.clone())
+            .collect::<Vec<_>>();
+
+        // Auto-select only when exactly one authorized device is connected.
+        // Multiple devices always require an explicit user choice.
+        if self.selected_serial.is_empty() && authorized_serials.len() == 1 {
+            self.selected_serial = authorized_serials[0].clone();
+        }
+
+        let authorized = authorized_serials.len();
         let unauthorized = self.devices.iter().filter(|device| device.state == "unauthorized").count();
 
         self.connection_text = if authorized > 0 {
@@ -337,12 +390,23 @@ impl NativeApp {
             "НЕТ ПОДКЛЮЧЕНИЯ".into()
         };
 
+        let adb_error = value.get("adbError").and_then(Value::as_str).unwrap_or("");
+        let fastboot_error = value.get("fastbootError").and_then(Value::as_str).unwrap_or("");
+
         self.status_text = if authorized > 0 {
-            format!("Найдено авторизованных ADB-устройств: {authorized}.")
+            if authorized == 1 {
+                format!("Найден один авторизованный телефон: {}. Он выбран автоматически.", self.selected_serial)
+            } else {
+                format!("Найдено авторизованных ADB-устройств: {authorized}. Выбери нужное устройство вручную.")
+            }
         } else if unauthorized > 0 {
             "Телефон обнаружен, но ADB не авторизован. Разблокируй телефон и подтверди RSA-запрос USB debugging.".into()
         } else if !self.fastboot_devices.trim().is_empty() {
             "Устройство обнаружено в Fastboot. Можно выполнить аудит в разделе «Диагностика».".into()
+        } else if !adb_error.is_empty() {
+            format!("ADB не смог проверить подключение: {adb_error}")
+        } else if !fastboot_error.is_empty() {
+            format!("Не удалось проверить Fastboot: {fastboot_error}")
         } else {
             "Телефон пока не обнаружен. Проверь USB-кабель и включи USB debugging, если телефон доступен.".into()
         };
@@ -504,7 +568,7 @@ impl NativeApp {
 
             egui::CollapsingHeader::new(format!("{group}   ·   {matching}"))
                 .id_salt(("settings_category", group_index))
-                .default_open(!query.is_empty() || group_index == 0)
+                .default_open(true)
                 .show(ui, |ui| {
                     egui::Grid::new(("settings_cards", group_index))
                         .num_columns(2)
@@ -583,7 +647,7 @@ impl NativeApp {
                 );
             });
             ui.label(
-                egui::RichText::new("Собираются только имена ключей; значения и личные данные не читаются.")
+                egui::RichText::new("Android временно возвращает пары ключ=значение; приложение отбрасывает значения и показывает только имена ключей.")
                     .size(9.0)
                     .color(egui::Color32::from_rgb(132, 157, 154)),
             );
@@ -954,9 +1018,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let token = random_token()?;
     let temp_dir = env::temp_dir().join(format!("AndroidControl-{token}"));
     fs::create_dir(&temp_dir)?;
-    let temp_cleanup = TempDirectory(temp_dir.clone());
+    let adb_server_port = allocate_adb_server_port()?;
+    let adb_path = temp_dir.join("adb.exe");
+    let temp_cleanup = TempDirectory {
+        path: temp_dir.clone(),
+        adb: adb_path.clone(),
+        adb_server_port,
+    };
 
-    write_embedded(&temp_dir.join("adb.exe"), include_bytes!("../platform-tools/adb.exe"))?;
+    write_embedded(&adb_path, include_bytes!("../platform-tools/adb.exe"))?;
     write_embedded(
         &temp_dir.join("fastboot.exe"),
         include_bytes!("../platform-tools/fastboot.exe"),
@@ -971,8 +1041,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     )?;
 
     let state = Arc::new(State {
-        adb: Some(temp_dir.join("adb.exe")),
+        adb: Some(adb_path),
         fastboot: Some(temp_dir.join("fastboot.exe")),
+        adb_server_port,
         _temp_dir: temp_cleanup,
     });
 
@@ -992,6 +1063,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     )?;
 
     Ok(())
+}
+
+fn allocate_adb_server_port() -> std::io::Result<u16> {
+    // Let the OS choose an available localhost port so this app does not
+    // interfere with ADB servers used by Android Studio or other tools.
+    let listener = TcpListener::bind(("127.0.0.1", 0))?;
+    let port = listener.local_addr()?.port();
+    drop(listener);
+    Ok(port)
 }
 
 fn write_embedded(path: &PathBuf, bytes: &[u8]) -> std::io::Result<()> {
@@ -1086,12 +1166,24 @@ fn read_limited<R: Read>(mut reader: R) -> std::io::Result<(Vec<u8>, bool)> {
 }
 
 fn capture(path: &PathBuf, args: &[&str]) -> Result<String, String> {
+    capture_with_env(path, args, None)
+}
+
+fn capture_with_env(
+    path: &PathBuf,
+    args: &[&str],
+    adb_server_port: Option<u16>,
+) -> Result<String, String> {
     let mut command = Command::new(path);
     command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+
+    if let Some(port) = adb_server_port {
+        command.env("ADB_SERVER_PORT", port.to_string());
+    }
 
     if let Some(directory) = path.parent() {
         command.current_dir(directory);
@@ -1163,6 +1255,25 @@ fn capture(path: &PathBuf, args: &[&str]) -> Result<String, String> {
     }
 }
 
+fn parse_settings_keys(output: &str, namespace: &str) -> Vec<String> {
+    output
+        .lines()
+        .filter_map(|line| {
+            let (key, _value) = line.split_once('=')?;
+            let key = key.trim();
+            if key.is_empty()
+                || key.len() > 160
+                || !key.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric() || b"._-".contains(&byte)
+                })
+            {
+                return None;
+            }
+            Some(format!("[{namespace}] {key}"))
+        })
+        .collect()
+}
+
 fn devices(output: &str) -> Value {
     let rows = output
         .lines()
@@ -1188,7 +1299,7 @@ fn devices(output: &str) -> Value {
 
 fn status_json(state: &State) -> Value {
     let (adb_output, adb_error) = match state.adb.as_ref() {
-        Some(path) => match capture(path, &["devices", "-l"]) {
+        Some(path) => match capture_with_env(path, &["devices", "-l"], Some(state.adb_server_port)) {
             Ok(output) => (output, Value::Null),
             Err(error) => (String::new(), json!(error)),
         },
@@ -1232,7 +1343,7 @@ fn adb(state: &State, serial: &str, args: &[&str]) -> Result<String, String> {
         .ok_or("adb.exe не найден рядом с программой или в PATH.")?;
     let mut command_args = vec!["-s", serial];
     command_args.extend_from_slice(args);
-    capture(path, &command_args)
+    capture_with_env(path, &command_args, Some(state.adb_server_port))
 }
 
 fn setting_intent(action: &str) -> Option<&'static str> {
@@ -1340,19 +1451,7 @@ fn run_action(state: &State, action: &str, serial: &str) -> Value {
             let mut keys: Vec<String> = Vec::new();
             for namespace in ["system", "secure", "global"] {
                 let output = adb(state, serial, &["shell", "settings", "list", namespace])?;
-                for line in output.lines() {
-                    if let Some((key, _value)) = line.split_once('=') {
-                        let key = key.trim();
-                        if !key.is_empty()
-                            && key.len() <= 160
-                            && key.bytes().all(|byte| {
-                                byte.is_ascii_alphanumeric() || b"._-".contains(&byte)
-                            })
-                        {
-                            keys.push(format!("[{namespace}] {key}"));
-                        }
-                    }
-                }
+                keys.extend(parse_settings_keys(&output, namespace));
             }
             keys.sort_unstable();
             keys.dedup();
