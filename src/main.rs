@@ -132,8 +132,18 @@ impl ApplicationHandler<UserEvent> for App {
 
         let builder = WebViewBuilder::new()
             .with_html(PAGE)
+            // The embedded document is loaded with NavigateToString (about:blank).
+            // Do not allow this privileged WebView to navigate to remote content.
+            .with_navigation_handler(|url| url == "about:blank")
             .with_devtools(false)
             .with_ipc_handler(move |request| {
+                if request.uri().to_string() != "about:blank" {
+                    send_result(&proxy, json!({
+                        "ok": false,
+                        "error": "IPC-запрос отклонён: недоверенный источник."
+                    }));
+                    return;
+                }
                 let raw = request.body().to_owned();
                 let state = Arc::clone(&state);
                 let proxy = proxy.clone();
