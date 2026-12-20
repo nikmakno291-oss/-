@@ -34,7 +34,8 @@ impl Drop for TempDirectory {
         if self.adb.exists() {
             if let Ok(mut child) = Command::new(&self.adb)
                 .args(["kill-server"])
-                .env_remove("ADB_SERVER_SOCKET")\n                .env("ADB_SERVER_PORT", self.adb_server_port.to_string())
+                .env_remove("ADB_SERVER_SOCKET")
+                .env("ADB_SERVER_PORT", self.adb_server_port.to_string())
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
@@ -1189,7 +1190,8 @@ fn capture_with_env(
         .stderr(Stdio::piped());
 
     if let Some(port) = adb_server_port {
-        command.env_remove("ADB_SERVER_SOCKET");\n        command.env("ADB_SERVER_PORT", port.to_string());
+        command.env_remove("ADB_SERVER_SOCKET");
+        command.env("ADB_SERVER_PORT", port.to_string());
     }
 
     if let Some(directory) = path.parent() {
