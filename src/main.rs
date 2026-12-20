@@ -34,7 +34,7 @@ impl Drop for TempDirectory {
         if self.adb.exists() {
             if let Ok(mut child) = Command::new(&self.adb)
                 .args(["kill-server"])
-                .env("ADB_SERVER_PORT", self.adb_server_port.to_string())
+                .env_remove("ADB_SERVER_SOCKET")\n                .env("ADB_SERVER_PORT", self.adb_server_port.to_string())
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
@@ -1182,7 +1182,7 @@ fn capture_with_env(
         .stderr(Stdio::piped());
 
     if let Some(port) = adb_server_port {
-        command.env("ADB_SERVER_PORT", port.to_string());
+        command.env_remove("ADB_SERVER_SOCKET");\n        command.env("ADB_SERVER_PORT", port.to_string());
     }
 
     if let Some(directory) = path.parent() {
@@ -1518,5 +1518,79 @@ fn run_action(state: &State, action: &str, serial: &str) -> Value {
     match result {
         Ok(message) => json!({"ok": true, "message": message}),
         Err(error) => err(&error),
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn serial_validation_rejects_shell_metacharacters() {
+        assert!(valid_serial("ABC123"));
+        assert!(valid_serial("192.168.1.20:5555"));
+        assert!(!valid_serial(""));
+        assert!(!valid_serial("phone;reboot"));
+        assert!(!valid_serial("serial with spaces"));
+        assert!(!valid_serial("../adb"));
+        assert!(!valid_serial(&"A".repeat(129)));
+    }
+
+    #[test]
+    fn adb_device_parser_reads_authorization_and_model() {
+        let output = concat!(
+            "List of devices attached\n",
+            "ABC123 device product:generic model:TECNO_BG6 device:BG6 transport_id:1\n",
+            "DEF456 unauthorized usb:1-1\n",
+            "GHI789 offline usb:1-2\n",
+        );
+        let parsed = devices(output);
+        let rows = parsed.as_array().expect("device list should be an array");
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0]["serial"], "ABC123");
+        assert_eq!(rows[0]["state"], "device");
+        assert_eq!(rows[0]["model"], "TECNO_BG6");
+        assert_eq!(rows[1]["state"], "unauthorized");
+        assert_eq!(rows[2]["state"], "offline");
+    }
+
+    #[test]
+    fn settings_catalog_discards_values_and_rejects_bad_keys() {
+        let output = concat!(
+            "screen_brightness=120\n",
+            "device_name=Private Phone Name\n",
+            "invalid key=ignored\n",
+            "=empty-key\n",
+            "valid.key_2=anything=else\n",
+        );
+        let keys = parse_settings_keys(output, "system");
+        assert_eq!(
+            keys,
+            vec![
+                "[system] screen_brightness",
+                "[system] device_name",
+                "[system] valid.key_2",
+            ]
+        );
+        assert!(!keys.iter().any(|key| key.contains("Private Phone Name")));
+    }
+
+    #[test]
+    fn every_settings_shortcut_has_a_supported_intent_mapping() {
+        for (_group, items) in SETTING_GROUPS {
+            for (_title, _description, action) in *items {
+                assert!(
+                    setting_intent(action).is_some(),
+                    "missing Android intent mapping for {action}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn unknown_settings_actions_are_rejected() {
+        assert!(setting_intent("open_wifi").is_some());
+        assert!(setting_intent("open_not_a_real_page").is_none());
     }
 }
