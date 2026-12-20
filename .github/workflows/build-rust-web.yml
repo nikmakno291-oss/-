@@ -1,0 +1,35 @@
+name: Build Android Control HTML + Rust
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Download Android Platform Tools
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://dl.google.com/android/repository/platform-tools-latest-windows.zip" -OutFile platform-tools.zip
+          Expand-Archive platform-tools.zip -DestinationPath .
+          if (!(Test-Path "platform-tools/adb.exe")) { throw "adb.exe missing" }
+          if (!(Test-Path "platform-tools/fastboot.exe")) { throw "fastboot.exe missing" }
+      - name: Build Rust application
+        run: cargo build --release
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force package/platform-tools | Out-Null
+          Copy-Item target/release/android-control-web.exe package/AndroidControl.exe
+          Copy-Item platform-tools/adb.exe,platform-tools/fastboot.exe,platform-tools/AdbWinApi.dll,platform-tools/AdbWinUsbApi.dll package/platform-tools/
+          Compress-Archive -Path package/* -DestinationPath AndroidControl-Windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AndroidControl-HTML-Rust-Windows
+          path: AndroidControl-Windows.zip
+          if-no-files-found: error
+          retention-days: 30
