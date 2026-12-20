@@ -1,38 +1,188 @@
 #![windows_subsystem = "windows"]
-use std::{env, fs, io::{Read,Write}, net::TcpListener, path::PathBuf, process::{Command,Stdio}, time::Duration};
-const PAGE: &str = include_str!("../web/index.html");
-struct State { adb: Option<PathBuf>, fastboot: Option<PathBuf>, token: String, page: String }
+use std::{env, fs, path::PathBuf, process::Command, sync::Arc};
+use serde_json::{json, Value};
+use winit::{
+    application::ApplicationHandler,
+    dpi::{LogicalPosition, LogicalSize},
+    event::WindowEvent,
+    event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
+    window::{Window, WindowId},
+};
+use wry::{Rect, WebViewBuilder};
 
-fn main() { let _ = run(); }
-fn run() -> std::io::Result<()> {
-    let base = env::current_exe()?.parent().unwrap_or_else(|| std::path::Path::new(".")).to_path_buf();
+const PAGE: &str = include_str!("../web/index.html");
+
+struct State {
+    adb: Option<PathBuf>,
+    fastboot: Option<PathBuf>,
+    _temp_dir: PathBuf,
+}
+
+impl Drop for State {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self._temp_dir);
+    }
+}
+
+#[derive(Debug)]
+enum UserEvent {
+    RunScript(String),
+}
+
+struct App {
+    window: Option<Window>,
+    webview: Option<wry::WebView>,
+    state: Arc<State>,
+    proxy: EventLoopProxy<UserEvent>,
+}
+
+fn main() {
+    if let Err(error) = run() {
+        show_error(&format!("Android Control не удалось запустить.\n\n{error}\n\nДля встроенного окна требуется Microsoft Edge WebView2 Runtime."));
+    }
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
     let token = random_token();
-    let bundled = extract_bundled_tools(&token);
-    let adb = bundled.as_ref().map(|d| d.0.join("adb.exe")).or_else(|| find_tool(&base,"adb.exe"));
-    let fastboot = bundled.as_ref().map(|d| d.0.join("fastboot.exe")).or_else(|| find_tool(&base,"fastboot.exe"));
-    let page = PAGE.replace("__TOKEN__", &token);
-    let listener = TcpListener::bind(("127.0.0.1", 0))?;
-    let url = format!("http://127.0.0.1:{}/", listener.local_addr()?.port());
-    let _ = Command::new("cmd").args(["/C","start","",&url]).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
-    let state = State { adb, fastboot, token, page };
-    let _bundled_lifetime_guard = bundled;
-    for incoming in listener.incoming() { if let Ok(stream) = incoming { let _ = handle(stream,&state); } }
+    let temp_dir = env::temp_dir().join(format!("AndroidControl-{}", token));
+    fs::create_dir_all(&temp_dir)?;
+
+    fs::write(temp_dir.join("adb.exe"), include_bytes!("../platform-tools/adb.exe"))?;
+    fs::write(temp_dir.join("fastboot.exe"), include_bytes!("../platform-tools/fastboot.exe"))?;
+    fs::write(temp_dir.join("AdbWinApi.dll"), include_bytes!("../platform-tools/AdbWinApi.dll"))?;
+    fs::write(temp_dir.join("AdbWinUsbApi.dll"), include_bytes!("../platform-tools/AdbWinUsbApi.dll"))?;
+
+    let state = Arc::new(State {
+        adb: Some(temp_dir.join("adb.exe")),
+        fastboot: Some(temp_dir.join("fastboot.exe")),
+        _temp_dir: temp_dir,
+    });
+
+    let event_loop = EventLoop::<UserEvent>::with_user_event().build()?;
+    let proxy = event_loop.create_proxy();
+    let mut app = App {
+        window: None,
+        webview: None,
+        state,
+        proxy,
+    };
+    event_loop.run_app(&mut app)?;
     Ok(())
 }
-struct BundledTools(PathBuf);
-impl Drop for BundledTools {
-    fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+
+impl ApplicationHandler<UserEvent> for App {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.window.is_some() {
+            return;
+        }
+
+        let attributes = Window::default_attributes()
+            .with_title("Android Control // Recovery Lab")
+            .with_inner_size(LogicalSize::new(1080, 760))
+            .with_min_inner_size(LogicalSize::new(780, 600));
+
+        let window = match event_loop.create_window(attributes) {
+            Ok(window) => window,
+            Err(error) => {
+                show_error(&format!("Не удалось создать окно: {error}"));
+                event_loop.exit();
+                return;
+            }
+        };
+
+        let state = Arc::clone(&self.state);
+        let proxy = self.proxy.clone();
+
+        let builder = WebViewBuilder::new()
+            .with_html(PAGE)
+            .with_devtools(false)
+            .with_ipc_handler(move |request| {
+                let message = request.body();
+                let parsed: Result<Value, _> = serde_json::from_str(message);
+                let result = match parsed {
+                    Ok(value) => dispatch(&state, &value),
+                    Err(error) => json!({"ok": false, "error": format!("Некорректный запрос интерфейса: {error}")}),
+                };
+                let payload = serde_json::to_string(&result).unwrap_or_else(|_| "{}".to_string());
+                let script = format!("window.__nativeResult({payload});");
+                let _ = proxy.send_event(UserEvent::RunScript(script));
+            });
+
+        let webview = match builder.build(&window) {
+            Ok(webview) => webview,
+            Err(error) => {
+                show_error(&format!("Не удалось создать встроенное окно WebView2: {error}"));
+                event_loop.exit();
+                return;
+            }
+        };
+
+        self.window = Some(window);
+        self.webview = Some(webview);
+    }
+
+    fn window_event(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        _window_id: WindowId,
+        event: WindowEvent,
+    ) {
+        match event {
+            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::Resized(_) => {}
+            _ => {}
+        }
+    }
+
+    fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: UserEvent) {
+        if let (Some(webview), UserEvent::RunScript(script)) = (&self.webview, event) {
+            let _ = webview.evaluate_script(&script);
+        }
+    }
 }
-fn extract_bundled_tools(token: &str) -> Option<BundledTools> {
-    let dir = env::temp_dir().join(format!("AndroidControl-{}", token));
-    fs::create_dir(&dir).ok()?;
-    let guard = BundledTools(dir.clone());
-    fs::write(dir.join("adb.exe"), include_bytes!("../platform-tools/adb.exe")).ok()?;
-    fs::write(dir.join("fastboot.exe"), include_bytes!("../platform-tools/fastboot.exe")).ok()?;
-    fs::write(dir.join("AdbWinApi.dll"), include_bytes!("../platform-tools/AdbWinApi.dll")).ok()?;
-    fs::write(dir.join("AdbWinUsbApi.dll"), include_bytes!("../platform-tools/AdbWinUsbApi.dll")).ok()?;
-    Some(guard)
+
+fn dispatch(state: &State, message: &Value) -> Value {
+    let action = message.get("action").and_then(Value::as_str).unwrap_or("");
+    let serial = message.get("serial").and_then(Value::as_str).unwrap_or("");
+    if action == "status" {
+        return serde_json::from_str(&status_json(state))
+            .unwrap_or_else(|_| json!({"ok": false, "error": "Не удалось получить статус устройств"}));
+    }
+    serde_json::from_str(&run_action(state, action, serial))
+        .unwrap_or_else(|_| json!({"ok": false, "error": "Не удалось разобрать результат команды"}))
 }
+
+#[cfg(windows)]
+fn show_error(message: &str) {
+    use std::os::windows::ffi::OsStrExt;
+    let title: Vec<u16> = std::ffi::OsStr::new("Android Control").encode_wide().chain(Some(0)).collect();
+    let body: Vec<u16> = std::ffi::OsStr::new(message).encode_wide().chain(Some(0)).collect();
+    #[link(name = "user32")]
+    extern "system" {
+        fn MessageBoxW(hwnd: isize, text: *const u16, caption: *const u16, flags: u32) -> i32;
+    }
+    unsafe { MessageBoxW(0, body.as_ptr(), title.as_ptr(), 0x10); }
+}
+
+#[cfg(not(windows))]
+fn show_error(message: &str) {
+    eprintln!("{message}");
+}
+
+fn random_token() -> String {
+    let mut bytes = [0u8; 32];
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn SystemFunction036(buffer: *mut u8, length: u32) -> u8;
+    }
+    let ok = unsafe { SystemFunction036(bytes.as_mut_ptr(), bytes.len() as u32) };
+    if ok == 0 {
+        return format!("{:?}-{}", std::time::SystemTime::now(), std::process::id())
+            .bytes().map(|b| format!("{b:02x}")).collect();
+    }
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 fn find_tool(base:&PathBuf,name:&str)->Option<PathBuf>{
     let p=base.join("platform-tools").join(name); if p.exists(){return Some(p)}
     for d in env::split_paths(&env::var_os("PATH")?){let p=d.join(name);if p.exists(){return Some(p)}}
