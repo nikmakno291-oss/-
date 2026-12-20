@@ -76,9 +76,9 @@ footer{padding:15px 25px;color:#526b68;border-top:1px solid var(--line);font-siz
 <div class="topline"><div><h1>Восстановление доступа</h1><p class="sub">Для устройства, пароль от которого забыт.</p></div></div>
 <div class="status"><b>Важно:</b> если USB-отладка не была включена заранее и ПК не был авторизован, ADB не сможет управлять заблокированным телефоном. На современных Android восстановление без знания PIN часто требует сброса устройства, а это удаляет локальные данные. После сброса может сработать FRP — потребуется Google-аккаунт, который ранее был добавлен на устройство.</div>
 <div class="grid">
-<div class="card"><h3>Google Account Recovery</h3><p>Восстановление доступа к Google-аккаунту, который использовался на устройстве.</p><a href="https://accounts.google.com/signin/recovery" target="_blank" rel="noreferrer">Открыть восстановление ↗</a></div>
-<div class="card"><h3>Google Find Hub</h3><p>Найти собственное устройство и просмотреть доступные официальные действия.</p><a href="https://www.google.com/android/find/" target="_blank" rel="noreferrer">Открыть Find Hub ↗</a></div>
-<div class="card"><h3>Android Help</h3><p>Официальная справка Google по блокировке, сбросу и восстановлению.</p><a href="https://support.google.com/android/" target="_blank" rel="noreferrer">Открыть справку ↗</a></div>
+<div class="card"><h3>Google Account Recovery</h3><p>Восстановление доступа к Google-аккаунту, который использовался на устройстве.</p><a href="https://accounts.google.com/signin/recovery" target="_blank" rel="noopener noreferrer">Открыть восстановление ↗</a></div>
+<div class="card"><h3>Google Find Hub</h3><p>Найти собственное устройство и просмотреть доступные официальные действия.</p><a href="https://www.google.com/android/find/" target="_blank" rel="noopener noreferrer">Открыть Find Hub ↗</a></div>
+<div class="card"><h3>Android Help</h3><p>Официальная справка Google по блокировке, сбросу и восстановлению.</p><a href="https://support.google.com/android/" target="_blank" rel="noopener noreferrer">Открыть справку ↗</a></div>
 </div>
 <div class="panel"><h2>Режимы обслуживания</h2><p class="hint">Эти кнопки только перезагружают авторизованное устройство в служебный режим. Они не снимают пароль и не стирают данные.</p>
 <div class="row"><button class="secondary" onclick="if(confirm('Перезагрузить телефон в Android Recovery? Не выбирайте factory reset, если не согласны потерять данные.'))run('recovery')">Перезагрузить в Recovery</button><button class="secondary" onclick="if(confirm('Перезагрузить телефон в Bootloader/Fastboot?'))run('bootloader')">Перезагрузить в Bootloader</button></div></div>
@@ -87,7 +87,7 @@ footer{padding:15px 25px;color:#526b68;border-top:1px solid var(--line);font-siz
 <section id="logs" class="hidden">
 <div class="topline"><div><h1>Журнал операций</h1><p class="sub">Команды, ответы ADB и сообщения об ошибках.</p></div><button class="secondary" onclick="$('output').textContent='Журнал очищен.'">Очистить</button></div>
 <div class="output" id="output">[SYSTEM] Recovery Lab запущен.
-[SYSTEM] Запросы выполняются только на localhost.
+[SYSTEM] Запросы выполняются через встроенный IPC без HTTP-сервера.
 [SYSTEM] Команды обхода блокировки не предусмотрены.</div>
 </section>
 </main></div>
@@ -96,13 +96,34 @@ footer{padding:15px 25px;color:#526b68;border-top:1px solid var(--line);font-siz
 const $=id=>document.getElementById(id);
 function log(s){$("output").textContent+="\n["+new Date().toLocaleTimeString()+"] "+s;$("output").scrollTop=$("output").scrollHeight}
 document.querySelectorAll(".nav").forEach(b=>b.addEventListener("click",()=>{document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x===b));["home","audit","recovery","logs"].forEach(x=>$(x).classList.toggle("hidden",x!==b.dataset.tab))}));
-function nativeCall(action,serial=""){if(!window.ipc||!window.ipc.postMessage){log("Ошибка: native IPC недоступен.");return}window.ipc.postMessage(JSON.stringify({action,serial}))}
+let nativeBusy=false;
+function nativeCall(action,serial=""){
+  if(nativeBusy){log("Предыдущая операция ещё выполняется.");return}
+  if(!window.ipc||!window.ipc.postMessage){log("Ошибка: native IPC недоступен.");return}
+  nativeBusy=true;
+  try{window.ipc.postMessage(JSON.stringify({action,serial}))}
+  catch(error){nativeBusy=false;log("Ошибка отправки запроса: "+String(error))}
+}
 window.__nativeResult=function(d){
+  nativeBusy=false;
   if(d.devices!==undefined&&d.adbFound!==undefined){
     $("adbState").textContent=d.adbFound?"adb.exe встроен":"ADB недоступен";
     $("fastState").textContent=d.fastbootFound?"fastboot.exe встроен":"Fastboot недоступен";
-    const select=$("device");select.innerHTML="";
-    d.devices.forEach(x=>{const o=document.createElement("option");o.value=x.serial;o.textContent=x.serial+" · "+x.model+" · "+x.state;select.append(o)});
+    const select=$("device");
+    const previous=select.value;
+    select.replaceChildren();
+    const placeholder=document.createElement("option");
+    placeholder.value="";
+    placeholder.textContent="Выбери устройство";
+    select.append(placeholder);
+    d.devices.forEach(x=>{
+      const o=document.createElement("option");
+      o.value=x.serial;
+      o.dataset.state=x.state;
+      o.textContent=x.serial+" · "+x.model+" · "+x.state;
+      select.append(o);
+    });
+    if(previous&&d.devices.some(x=>x.serial===previous))select.value=previous;
     const authorized=d.devices.filter(x=>x.state==="device").length;
     const unauthorized=d.devices.filter(x=>x.state==="unauthorized").length;
     $("conn").textContent=authorized?"● ADB ПОДКЛЮЧЁН":unauthorized?"● НУЖНО ПОДТВЕРЖДЕНИЕ":"● НЕТ ПОДКЛЮЧЕНИЯ";
@@ -114,6 +135,16 @@ window.__nativeResult=function(d){
   else{log("ОШИБКА: "+(d.error||"Неизвестная ошибка"));alert(d.error||"Неизвестная ошибка");}
 };
 function refresh(){$("status").textContent="Сканирую ADB и Fastboot…";nativeCall("status")}
-function run(action){const serial=$("device").value;if(!serial&&action!=="fastboot_audit"){alert("Нет авторизованного ADB-устройства. Сначала подключите телефон.");return}log("Запуск "+action);nativeCall(action,serial)}
+function run(action){
+  const select=$("device");
+  const serial=select.value;
+  const option=select.selectedOptions[0];
+  if(action!=="fastboot_audit"&&(!serial||!option||option.dataset.state!=="device")){
+    alert("Выбери авторизованное ADB-устройство со статусом device.");
+    return;
+  }
+  log("Запуск "+action);
+  nativeCall(action,serial);
+}
 refresh();
 </script></body></html>
