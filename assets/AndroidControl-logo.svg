@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <rect x="20" y="20" width="984" height="984" rx="190" fill="#111a22"/>
+  <rect x="326" y="138" width="360" height="550" rx="58" fill="none" stroke="#e7edf0" stroke-width="28"/>
+  <rect x="456" y="171" width="100" height="13" rx="6.5" fill="#7f9fa2"/>
+  <circle cx="506" cy="642" r="10" fill="#7f9fa2"/>
+  <g transform="translate(682 635)" fill="#7f9fa2">
+    <path d="M0,-137 L34,-137 L42,-105 L68,-95 L94,-116 L118,-92 L97,-66 L107,-40 L137,-32 L137,2 L107,10 L97,36 L118,62 L94,86 L68,65 L42,75 L34,107 L0,107 L-8,75 L-34,65 L-60,86 L-84,62 L-63,36 L-73,10 L-103,2 L-103,-32 L-73,-40 L-63,-66 L-84,-92 L-60,-116 L-34,-95 L-8,-105 Z"/>
+    <circle r="52" fill="#111a22"/>
+  </g>
+  <text x="512" y="845" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="84" font-weight="600" letter-spacing="-2">
+    <tspan fill="#e7edf0">Android</tspan><tspan fill="#7f9fa2">Control</tspan>
+  </text>
+</svg>
