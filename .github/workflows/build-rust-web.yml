@@ -25,7 +25,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item target/release/android-control-web.exe dist/AndroidControl.exe
+          Copy-Item target/release/android-control.exe dist/AndroidControl.exe
           if (!(Test-Path "dist/AndroidControl.exe")) { throw "AndroidControl.exe missing" }
       - uses: actions/upload-artifact@v4
         with:
