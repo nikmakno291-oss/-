@@ -362,7 +362,9 @@ impl NativeApp {
             }
         }
 
-        if !self.devices.iter().any(|device| device.serial == self.selected_serial) {
+        if !self.devices.iter().any(|device| {
+            device.serial == self.selected_serial && device.state == "device"
+        }) {
             self.selected_serial.clear();
         }
 
