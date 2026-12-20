@@ -39,7 +39,25 @@ footer{padding:15px 25px;color:#526b68;border-top:1px solid var(--line);font-siz
 <div class="card"><h3>Сведения об устройстве</h3><p>Модель, производитель, версия Android и API level.</p><button onclick="run('device_info')">Собрать сведения</button></div>
 <div class="card"><h3>Аудит защиты</h3><p>Только чтение: Verified Boot, блокировка загрузчика и шифрование.</p><button onclick="run('security_audit')">Проверить защиту</button></div>
 <div class="card"><h3>Установленные приложения</h3><p>Показать сторонние пакеты, установленные пользователем.</p><button onclick="run('apps')">Список приложений</button></div>
-</div></section>
+</div>
+<div class="panel"><h2>УПРАВЛЕНИЕ НАСТРОЙКАМИ ANDROID</h2>
+<p class="hint">Команды отправляются через ADB и могут быть ограничены прошивкой или версией Android. Каждая команда требует авторизованного устройства.</p>
+<div class="grid">
+<div class="card"><h3>Wi‑Fi</h3><p>Включить или выключить Wi‑Fi адаптер.</p><div class="row"><button onclick="run('wifi_on')">ВКЛ</button><button class="danger" onclick="run('wifi_off')">ВЫКЛ</button></div></div>
+<div class="card"><h3>Мобильные данные</h3><p>Переключение передачи мобильных данных.</p><div class="row"><button onclick="run('data_on')">ВКЛ</button><button class="danger" onclick="run('data_off')">ВЫКЛ</button></div></div>
+<div class="card"><h3>Bluetooth</h3><p>Включить или выключить Bluetooth.</p><div class="row"><button onclick="run('bluetooth_on')">ВКЛ</button><button class="danger" onclick="run('bluetooth_off')">ВЫКЛ</button></div></div>
+<div class="card"><h3>NFC</h3><p>Команда поддерживается не всеми прошивками.</p><div class="row"><button onclick="run('nfc_on')">ВКЛ</button><button class="danger" onclick="run('nfc_off')">ВЫКЛ</button></div></div>
+<div class="card"><h3>Автоповорот</h3><p>Переключение системной настройки поворота.</p><div class="row"><button onclick="run('rotation_on')">ВКЛ</button><button class="danger" onclick="run('rotation_off')">ВЫКЛ</button></div></div>
+<div class="card"><h3>Экран при зарядке</h3><p>Не выключать экран, пока телефон подключён к питанию.</p><div class="row"><button onclick="run('screen_stay_on')">НЕ ГАСИТЬ</button><button class="secondary" onclick="run('screen_normal')">ОБЫЧНО</button></div></div>
+</div></div>
+<div class="panel"><h2>БЫСТРЫЙ ПЕРЕХОД В НАСТРОЙКИ</h2><div class="row">
+<button class="secondary" onclick="run('open_wifi')">Wi‑Fi</button>
+<button class="secondary" onclick="run('open_bluetooth')">Bluetooth</button>
+<button class="secondary" onclick="run('open_nfc')">NFC</button>
+<button class="secondary" onclick="run('open_developer')">Разработчики</button>
+<button class="secondary" onclick="run('open_security')">Безопасность</button>
+<button class="secondary" onclick="run('open_apps')">Приложения</button>
+</div></div></section>
 <section id="audit" class="hidden">
 <div class="topline"><div><h1>Диагностика и аудит</h1><p class="sub">Техническая информация о собственном устройстве.</p></div></div>
 <div class="grid">
