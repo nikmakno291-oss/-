@@ -24,6 +24,15 @@ jobs:
           foreach ($f in @("adb.exe","fastboot.exe","AdbWinApi.dll","AdbWinUsbApi.dll")) {
             if (!(Test-Path "platform-tools/$f")) { throw "$f missing" }
           }
+      - name: Validate settings shortcuts
+        shell: pwsh
+        run: |
+          $source = Get-Content "src/main.rs" -Raw
+          $ui = Get-Content "web/index.html" -Raw
+          $actions = [regex]::Matches($ui, "run\('(open_[a-z_]+)'\)") | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
+          foreach ($action in $actions) {
+            if (!$source.Contains('"' + $action + '" =>')) { throw "No native mapping for $action" }
+          }
       - name: Build standalone executable
         run: cargo build --release
       - name: Prepare single EXE
