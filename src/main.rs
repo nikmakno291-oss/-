@@ -569,30 +569,32 @@ fn run_action(state: &State, action: &str, serial: &str) -> Value {
             .map(|_| "Перезагрузка в Bootloader запрошена. Unlock/flash/erase не выполнялись.".into()),
         "fastboot_audit" => match state.fastboot.as_ref() {
             None => Err("fastboot.exe не найден.".into()),
-            Some(path) => {
-                let listing = capture(path, &["devices"])?;
-                let serials = listing
-                    .lines()
-                    .filter_map(|line| {
-                        let mut fields = line.split_whitespace();
-                        let serial = fields.next()?;
-                        fields.next().map(|_| serial)
-                    })
-                    .collect::<Vec<_>>();
+            Some(path) => match capture(path, &["devices"]) {
+                Err(error) => Err(error),
+                Ok(listing) => {
+                    let serials = listing
+                        .lines()
+                        .filter_map(|line| {
+                            let mut fields = line.split_whitespace();
+                            let serial = fields.next()?;
+                            fields.next().map(|_| serial)
+                        })
+                        .collect::<Vec<_>>();
 
-                match serials.as_slice() {
-                    [] => Err("Fastboot-устройство не обнаружено. Перейдите в bootloader и повторите.".into()),
-                    [serial] if valid_serial(serial) => {
-                        let product = capture(path, &["-s", serial, "getvar", "product"])
-                            .unwrap_or_else(|error| error);
-                        let unlocked = capture(path, &["-s", serial, "getvar", "unlocked"])
-                            .unwrap_or_else(|error| error);
-                        Ok(format!(
-                            "Fastboot device: {serial}\n\nProduct:\n{product}\n\nUnlocked:\n{unlocked}\n\nТолько чтение."
-                        ))
+                    match serials.as_slice() {
+                        [] => Err("Fastboot-устройство не обнаружено. Перейдите в bootloader и повторите.".into()),
+                        [serial] if valid_serial(serial) => {
+                            let product = capture(path, &["-s", serial, "getvar", "product"])
+                                .unwrap_or_else(|error| error);
+                            let unlocked = capture(path, &["-s", serial, "getvar", "unlocked"])
+                                .unwrap_or_else(|error| error);
+                            Ok(format!(
+                                "Fastboot device: {serial}\n\nProduct:\n{product}\n\nUnlocked:\n{unlocked}\n\nТолько чтение."
+                            ))
+                        }
+                        [_] => Err("Fastboot вернул некорректный идентификатор устройства.".into()),
+                        _ => Err("Обнаружено несколько Fastboot-устройств. Отключи лишние и повтори проверку.".into()),
                     }
-                    [_] => Err("Fastboot вернул некорректный идентификатор устройства.".into()),
-                    _ => Err("Обнаружено несколько Fastboot-устройств. Отключи лишние и повтори проверку.".into()),
                 }
             }
         },
