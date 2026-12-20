@@ -78,6 +78,8 @@ footer{padding:15px 25px;color:#526b68;border-top:1px solid var(--line);font-siz
   <h2>СЕТЬ И ПОДКЛЮЧЕНИЯ</h2>
   <div class="grid">
     <div class="card setting-tile" data-search="сеть интернет мобильные подключения"><h3>Сеть и интернет</h3><p>Общие сетевые настройки устройства.</p><button onclick="run('open_network')">Открыть</button></div>
+    <div class="card setting-tile" data-search="режим полета авиарежим airplane"><h3>Режим полёта</h3><p>Системный переключатель авиарежима.</p><button onclick="run('open_airplane')">Открыть</button></div>
+    <div class="card setting-tile" data-search="точки доступа apn оператор"><h3>Точки доступа APN</h3><p>Настройки точек доступа мобильного оператора.</p><button onclick="run('open_apn')">Открыть</button></div>
     <div class="card setting-tile" data-search="wi-fi вайфай беспроводная сеть"><h3>Wi‑Fi</h3><p>Сети Wi‑Fi и сохранённые подключения.</p><button onclick="run('open_wifi')">Открыть</button></div>
     <div class="card setting-tile" data-search="bluetooth блютуз устройства"><h3>Bluetooth</h3><p>Подключённые устройства и сопряжение.</p><button onclick="run('open_bluetooth')">Открыть</button></div>
     <div class="card setting-tile" data-search="nfc бесконтактная связь"><h3>NFC</h3><p>Настройки NFC, если модуль присутствует.</p><button onclick="run('open_nfc')">Открыть</button></div>
@@ -104,8 +106,13 @@ footer{padding:15px 25px;color:#526b68;border-top:1px solid var(--line);font-siz
     <div class="card setting-tile" data-search="все приложения управление приложения"><h3>Все приложения</h3><p>Полный системный список приложений.</p><button onclick="run('open_all_apps')">Открыть</button></div>
     <div class="card setting-tile" data-search="приложения по умолчанию браузер звонки"><h3>Приложения по умолчанию</h3><p>Браузер, помощник и другие приложения по умолчанию.</p><button onclick="run('open_default_apps')">Открыть</button></div>
     <div class="card setting-tile" data-search="уведомления история уведомлений"><h3>Уведомления</h3><p>Системные настройки уведомлений.</p><button onclick="run('open_notifications')">Открыть</button></div>
+    <div class="card setting-tile" data-search="уведомления все приложения кто отправляет"><h3>Уведомления приложений</h3><p>Список приложений, которые отправляют уведомления.</p><button onclick="run('open_all_app_notifications')">Открыть</button></div>
+    <div class="card setting-tile" data-search="доступ к уведомлениям чтение уведомлений"><h3>Доступ к уведомлениям</h3><p>Список приложений с доступом к уведомлениям. Проверяй разрешения внимательно.</p><button onclick="run('open_notification_access')">Открыть</button></div>
+    <div class="card setting-tile" data-search="не беспокоить доступ политика уведомлений"><h3>Доступ «Не беспокоить»</h3><p>Специальное разрешение управлять режимом «Не беспокоить».</p><button onclick="run('open_do_not_disturb_access')">Открыть</button></div>
     <div class="card setting-tile" data-search="история уведомлений журнал"><h3>История уведомлений</h3><p>Дополнительная страница истории, если она есть в прошивке.</p><button onclick="run('open_notification_history')">Открыть</button></div>
     <div class="card setting-tile" data-search="доступ использования статистика приложений"><h3>Доступ к использованию</h3><p>Специальный доступ к статистике использования приложений.</p><button onclick="run('open_usage_access')">Открыть</button></div>
+    <div class="card setting-tile" data-search="поверх других окон показывать поверх разрешение наложение"><h3>Поверх других окон</h3><p>Специальный доступ отображать окна поверх других приложений.</p><button onclick="run('open_overlay_access')">Открыть</button></div>
+    <div class="card setting-tile" data-search="неизвестные источники установка apk приложения"><h3>Установка неизвестных приложений</h3><p>Системные разрешения на установку приложений из внешних источников.</p><button onclick="run('open_unknown_sources')">Открыть</button></div>
     <div class="card setting-tile" data-search="специальные возможности доступность"><h3>Специальные возможности</h3><p>Accessibility и системные средства доступности.</p><button onclick="run('open_accessibility')">Открыть</button></div>
     <div class="card setting-tile" data-search="клавиатура ввод язык ввода"><h3>Клавиатура и ввод</h3><p>Системные настройки методов ввода.</p><button onclick="run('open_keyboard')">Открыть</button></div>
     <div class="card setting-tile" data-search="озвучивание синтез речи tts"><h3>Синтез речи</h3><p>Настройки Text-to-Speech, если поддерживаются.</p><button onclick="run('open_text_to_speech')">Открыть</button></div>
@@ -122,6 +129,10 @@ footer{padding:15px 25px;color:#526b68;border-top:1px solid var(--line);font-siz
     <div class="card setting-tile" data-search="аккаунты синхронизация учетные записи"><h3>Аккаунты и синхронизация</h3><p>Учётные записи и синхронизация системы.</p><button onclick="run('open_accounts')">Открыть</button></div>
     <div class="card setting-tile" data-search="информация о телефоне устройство версия"><h3>О телефоне</h3><p>Сведения об устройстве и версиях программного обеспечения.</p><button onclick="run('open_device_info')">Открыть</button></div>
     <div class="card setting-tile" data-search="разработчики отладка usb"><h3>Для разработчиков</h3><p>Developer options, если они уже включены.</p><button onclick="run('open_developer')">Открыть</button></div>
+    <div class="card setting-tile" data-search="системное обновление android ota"><h3>Обновление системы</h3><p>Проверка обновлений, если раздел реализован производителем.</p><button onclick="run('open_system_update')">Открыть</button></div>
+    <div class="card setting-tile" data-search="поиск в настройках найти настройки"><h3>Поиск в настройках</h3><p>Встроенный поиск Android Settings, если он предусмотрен прошивкой.</p><button onclick="run('open_app_search')">Открыть</button></div>
+    <div class="card setting-tile" data-search="пользовательский словарь словарь клавиатуры"><h3>Пользовательский словарь</h3><p>Слова, сохранённые в системном словаре ввода.</p><button onclick="run('open_user_dictionary')">Открыть</button></div>
+    <div class="card setting-tile" data-search="региональные предпочтения регион формат"><h3>Региональные настройки</h3><p>Региональные предпочтения на поддерживаемых версиях Android.</p><button onclick="run('open_regional')">Открыть</button></div>
     <div class="card setting-tile" data-search="печать принтер"><h3>Печать</h3><p>Системные службы печати, если доступны.</p><button onclick="run('open_print')">Открыть</button></div>
   </div>
 </div>
