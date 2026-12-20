@@ -3,12 +3,12 @@ use std::{env, fs, path::PathBuf, process::Command, sync::Arc};
 use serde_json::{json, Value};
 use winit::{
     application::ApplicationHandler,
-    dpi::{LogicalPosition, LogicalSize},
+    dpi::LogicalSize,
     event::WindowEvent,
     event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
     window::{Window, WindowId},
 };
-use wry::{Rect, WebViewBuilder};
+use wry::WebViewBuilder;
 
 const PAGE: &str = include_str!("../web/index.html");
 
@@ -187,13 +187,6 @@ fn find_tool(base:&PathBuf,name:&str)->Option<PathBuf>{
     let p=base.join("platform-tools").join(name); if p.exists(){return Some(p)}
     for d in env::split_paths(&env::var_os("PATH")?){let p=d.join(name);if p.exists(){return Some(p)}}
     None
-}
-fn random_token()->String{
-    let mut b=[0u8;32];
-    #[link(name="advapi32")] extern "system" { fn SystemFunction036(buffer:*mut u8,length:u32)->u8; }
-    let ok=unsafe{SystemFunction036(b.as_mut_ptr(),b.len() as u32)};
-    if ok==0 { return format!("{:?}-{}-{:?}",std::time::SystemTime::now(),std::process::id(),env::current_exe().ok()).bytes().map(|x|format!("{x:02x}")).collect(); }
-    b.iter().map(|x|format!("{x:02x}")).collect()
 }
 fn esc(s:&str)->String{s.chars().map(|c|match c{'"'=>"\\\"".into(),'\\'=>"\\\\".into(),'\n'=>"\\n".into(),'\r'=>"\\r".into(),'\t'=>"\\t".into(),x if x.is_control()=>" ".into(),x=>x.to_string()}).collect()}
 fn capture(p:&PathBuf,args:&[&str])->Result<String,String>{let mut cmd=Command::new(p);cmd.args(args);if let Some(dir)=p.parent(){cmd.current_dir(dir);}let x=cmd.output().map_err(|e|e.to_string())?;let a=String::from_utf8_lossy(&x.stdout);let b=String::from_utf8_lossy(&x.stderr);let all=format!("{}{}",a,if b.is_empty(){String::new()}else{format!("\n{b}")});if x.status.success(){Ok(all.trim().into())}else{Err(if all.trim().is_empty(){format!("Process exit: {}",x.status)}else{all.trim().into()})}}
