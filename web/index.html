@@ -75,6 +75,13 @@ footer{padding:15px 25px;color:#526b68;border-top:1px solid var(--line);font-siz
   <p class="hint" style="margin-top:8px">Поиск фильтрует пункты ниже. Для открытия нужен подключённый и авторизованный ADB.</p>
 </div>
 <div class="panel">
+  <h2>ОБНАРУЖЕННЫЕ СИСТЕМНЫЕ ПАРАМЕТРЫ</h2>
+  <p class="hint">Сканирует имена ключей в разделах Android System, Secure и Global. Значения параметров, пароли и личные данные не запрашиваются и не показываются.</p>
+  <div class="row"><button onclick="run('settings_catalog')">Сканировать параметры телефона</button></div>
+  <input id="catalogSearch" type="search" placeholder="Поиск по найденным ключам…" autocomplete="off" disabled style="margin-top:10px">
+  <pre class="output" id="catalogOutput" style="margin-top:10px">Пока ничего не сканировалось.</pre>
+</div>
+<div class="panel">
   <h2>СЕТЬ И ПОДКЛЮЧЕНИЯ</h2>
   <div class="grid">
     <div class="card setting-tile" data-search="сеть интернет мобильные подключения"><h3>Сеть и интернет</h3><p>Общие сетевые настройки устройства.</p><button onclick="run('open_network')">Открыть</button></div>
@@ -183,6 +190,12 @@ $("settingSearch").addEventListener("input",()=>{
     tile.classList.toggle("hidden",query!==""&&!haystack.includes(query));
   });
 });
+$("catalogSearch").addEventListener("input",()=>{
+  const query=$("catalogSearch").value.trim().toLocaleLowerCase("ru");
+  const output=$("catalogOutput");
+  const lines=(output.dataset.catalogText||"").split("\n");
+  output.textContent=lines.filter(line=>line.toLocaleLowerCase("ru").includes(query)).join("\n")||"Совпадений нет.";
+});
 let nativeBusy=false;
 function nativeCall(action,serial=""){
   if(nativeBusy){log("Предыдущая операция ещё выполняется.");return}
@@ -218,7 +231,21 @@ window.__nativeResult=function(d){
     $("status").textContent=authorized?"Авторизованных устройств: "+authorized+". Можно запускать диагностику.":unauthorized?"Телефон обнаружен, но ADB не авторизован. Разблокируйте устройство и подтвердите запрос USB debugging.":d.fastbootDevices&&d.fastbootDevices.trim()?"Устройство обнаружено в Fastboot. Перейдите в раздел «Диагностика».":"Телефон пока не обнаружен. Подключите USB-кабель и включите USB debugging, если телефон доступен.";
     log("Сканирование завершено: ADB "+d.devices.length+" устройство(а).");return;
   }
-  if(d.ok){log(d.message||"Операция завершена.");alert(d.message||"Готово.");}
+  if(d.ok){
+    const message=d.message||"";
+    if(message.startsWith("SETTINGS_CATALOG\\n")){
+      const catalog=message.slice("SETTINGS_CATALOG\\n".length);
+      const output=$("catalogOutput");
+      output.dataset.catalogText=catalog;
+      output.textContent=catalog;
+      $("catalogSearch").disabled=false;
+      $("catalogSearch").value="";
+      log("Каталог системных параметров загружен.");
+      return;
+    }
+    log(message||"Операция завершена.");
+    alert(message||"Готово.");
+  }
   else{log("ОШИБКА: "+(d.error||"Неизвестная ошибка"));alert(d.error||"Неизвестная ошибка");}
 };
 function refresh(){$("status").textContent="Сканирую ADB и Fastboot…";nativeCall("status")}
