@@ -565,6 +565,32 @@ fn run_action(state: &State, action: &str, serial: &str) -> Value {
             }
             Ok(rows.join("\n"))
         }
+        "settings_catalog" => (|| -> Result<String, String> {
+            let mut keys: Vec<String> = Vec::new();
+            for namespace in ["system", "secure", "global"] {
+                let output = adb(state, serial, &["shell", "settings", "list", namespace])?;
+                for line in output.lines() {
+                    if let Some((key, _value)) = line.split_once('=') {
+                        let key = key.trim();
+                        if !key.is_empty()
+                            && key.len() <= 160
+                            && key.bytes().all(|byte| {
+                                byte.is_ascii_alphanumeric() || b"._-".contains(&byte)
+                            })
+                        {
+                            keys.push(format!("[{namespace}] {key}"));
+                        }
+                    }
+                }
+            }
+            keys.sort_unstable();
+            keys.dedup();
+            Ok(format!(
+                "SETTINGS_CATALOG\\nНайдено параметров: {}\\n\\n{}",
+                keys.len(),
+                keys.join("\\n")
+            ))
+        })(),
         "apps" => adb(state, serial, &["shell", "pm", "list", "packages", "-3"]),
         "wifi_on" => adb(state, serial, &["shell", "svc", "wifi", "enable"]),
         "wifi_off" => adb(state, serial, &["shell", "svc", "wifi", "disable"]),
